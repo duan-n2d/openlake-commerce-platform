@@ -208,7 +208,7 @@ def replay(path: Path, url: str) -> int:
     # Snapshot the journal: replay does not append duplicate local records.
     with FileLock(str(path) + ".lock", timeout=10):
         events = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    for payload in events:
+    for index, payload in enumerate(events, start=1):
         # Older local journals identified the project rather than the SDK.
         if payload.get("producer") == "https://github.com/duan-n2d/openlake-commerce-platform":
             payload["producer"] = PRODUCER
@@ -218,6 +218,8 @@ def replay(path: Path, url: str) -> int:
         )
         response = requests.post(url, json=payload, headers=headers, timeout=30)
         response.raise_for_status()
+        if index % 25 == 0:
+            print(f"Delivered {index}/{len(events)} journal events.", flush=True)
     return len(events)
 
 
