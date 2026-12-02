@@ -6,8 +6,9 @@ sources:
     schema: silver
     description: Cleaned current-state Iceberg tables produced by Flink CDC jobs.
     freshness:
-      warn_after: { count: 15, period: minute }
-      error_after: { count: 60, period: minute }
+      # A quiet local reference table can be correct without receiving new CDC.
+      # Pipeline liveness is checked with task health, checkpoints, and CDC probes.
+      warn_after: { count: 24, period: hour }
     loaded_at_field: record_updated_at
     tables:
       - name: customers

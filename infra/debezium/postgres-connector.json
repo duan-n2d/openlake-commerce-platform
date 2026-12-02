@@ -11,7 +11,8 @@
     "topic.prefix": "openlake_pg",
     "schema.include.list": "commerce",
     "table.include.list": "commerce.customers,commerce.products,commerce.inventory,commerce.marketing_campaigns,commerce.orders,commerce.order_items,commerce.payments,commerce.shipments,commerce.clickstream_events,commerce.support_tickets",
-    "publication.autocreate.mode": "filtered",
+    "publication.name": "openlake_publication",
+    "publication.autocreate.mode": "disabled",
     "slot.name": "openlake_commerce_slot",
     "snapshot.mode": "initial",
     "decimal.handling.mode": "string",
@@ -24,10 +25,10 @@
     "value.converter": "org.apache.kafka.connect.json.JsonConverter",
     "value.converter.schemas.enable": "false",
     "transforms": "route",
-    "transforms.route.type": "io.debezium.transforms.ByLogicalTableRouter",
-    "transforms.route.topic.regex": "(.*)\\.commerce\\.(.*)",
-    "transforms.route.topic.replacement": "$1.public.$2",
+    "transforms.route.type": "org.apache.kafka.connect.transforms.RegexRouter",
+    "transforms.route.regex": "(.*)\\.commerce\\.(.*)",
+    "transforms.route.replacement": "$1.public.$2",
     "heartbeat.interval.ms": "10000",
-    "heartbeat.topics.prefix": "openlake_heartbeat"
+    "topic.heartbeat.prefix": "openlake_heartbeat"
   }
 }

@@ -1,3 +1,3 @@
 # Dagster Assets
 
-The main asset graph lives in `dagster_project/definitions.py` so `dagster dev -m dagster_project.definitions` can load it directly. Assets are grouped by source, CDC, lakehouse, streaming, transform, quality, and metadata.
+The asset graph in `dagster_project/definitions.py` verifies the source and live silver ingestion before building/testing dbt and running the Great Expectations 1.x checkpoint. Provision the cluster first with `python scripts/pipeline.py bootstrap`.

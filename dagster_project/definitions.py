@@ -1,7 +1,7 @@
-from __future__ import annotations
+"""Refresh verified ingestion, dbt marts, and quality after pipeline bootstrap."""
 
-import os
 import subprocess
+import sys
 from pathlib import Path
 
 from dagster import AssetExecutionContext, Definitions, ScheduleDefinition, asset, define_asset_job
@@ -9,58 +9,33 @@ from dagster import AssetExecutionContext, Definitions, ScheduleDefinition, asse
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run(command: list[str], cwd: Path = ROOT) -> None:
-    subprocess.run(command, cwd=cwd, check=True)
+def _run(command: list[str]) -> None:
+    subprocess.run(command, cwd=ROOT, check=True)
 
 
 @asset(group_name="source")
 def postgres_seed(context: AssetExecutionContext) -> None:
-    _run(["python", "scripts/init_postgres.py"])
+    _run([sys.executable, "scripts/init_postgres.py"])
     context.log.info("PostgreSQL source seed verified.")
 
 
-@asset(group_name="cdc", deps=[postgres_seed])
-def kafka_topics(context: AssetExecutionContext) -> None:
-    _run(["bash", "scripts/create_kafka_topics.sh"])
-    context.log.info("Kafka CDC and metric topics are available.")
+@asset(group_name="lakehouse", deps=[postgres_seed])
+def silver_snapshot(context: AssetExecutionContext) -> None:
+    _run([sys.executable, "scripts/smoke_test.py", "--runtime", "--phase", "ingestion"])
+    context.log.info("Debezium tasks, Flink checkpoints, and ten silver tables verified.")
 
 
-@asset(group_name="cdc", deps=[kafka_topics])
-def debezium_connector(context: AssetExecutionContext) -> None:
-    _run(["python", "scripts/register_debezium_connector.py"])
-    context.log.info("Debezium connector registered or updated.")
-
-
-@asset(group_name="lakehouse", deps=[debezium_connector])
-def iceberg_tables(context: AssetExecutionContext) -> None:
-    trino_cli = os.getenv("TRINO_CLI", "trino")
-    _run([trino_cli, "--server", "http://localhost:8080", "-f", "scripts/create_iceberg_tables.sql"])
-    context.log.info("Iceberg bronze, silver, and gold tables are available.")
-
-
-@asset(group_name="streaming", deps=[iceberg_tables])
-def flink_realtime_metrics(context: AssetExecutionContext) -> None:
-    _run(["docker", "compose", "--profile", "streaming", "exec", "flink-jobmanager", "flink", "run", "-py", "/opt/flink/usrlib/jobs/commerce_streaming_job.py"])
-    context.log.info("Flink streaming job submitted.")
-
-
-@asset(group_name="transform", deps=[iceberg_tables])
+@asset(group_name="transform", deps=[silver_snapshot])
 def dbt_gold_marts(context: AssetExecutionContext) -> None:
-    _run(["dbt", "run", "--profiles-dir", "."], cwd=ROOT / "dbt")
-    _run(["dbt", "test", "--profiles-dir", "."], cwd=ROOT / "dbt")
+    for command in ("deps", "build", "source freshness"):
+        _run(["dbt", *command.split(), "--project-dir", "dbt", "--profiles-dir", "dbt"])
     context.log.info("dbt gold marts built and tested.")
 
 
 @asset(group_name="quality", deps=[dbt_gold_marts])
 def great_expectations_checkpoint(context: AssetExecutionContext) -> None:
-    _run(["python", "scripts/run_quality_checks.py", "--suite", "critical"])
-    context.log.info("Great Expectations critical checkpoint completed.")
-
-
-@asset(group_name="metadata", deps=[dbt_gold_marts, great_expectations_checkpoint])
-def datahub_metadata_ingestion(context: AssetExecutionContext) -> None:
-    _run(["datahub", "ingest", "-c", "infra/datahub/recipes/dbt.yml"])
-    context.log.info("DataHub dbt metadata ingestion completed.")
+    _run([sys.executable, "scripts/run_quality_checks.py"])
+    context.log.info("Great Expectations 1.x critical checkpoint passed.")
 
 
 openlake_asset_job = define_asset_job("openlake_commerce_full_refresh")
@@ -68,19 +43,11 @@ hourly_realtime_schedule = ScheduleDefinition(
     job=openlake_asset_job,
     cron_schedule="0 * * * *",
     name="hourly_openlake_asset_refresh",
+    execution_timezone="Asia/Bangkok",
 )
 
 defs = Definitions(
-    assets=[
-        postgres_seed,
-        kafka_topics,
-        debezium_connector,
-        iceberg_tables,
-        flink_realtime_metrics,
-        dbt_gold_marts,
-        great_expectations_checkpoint,
-        datahub_metadata_ingestion,
-    ],
+    assets=[postgres_seed, silver_snapshot, dbt_gold_marts, great_expectations_checkpoint],
     jobs=[openlake_asset_job],
     schedules=[hourly_realtime_schedule],
 )

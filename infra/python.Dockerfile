@@ -12,6 +12,7 @@ RUN apt-get update \
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install -e ".[dev,orchestration,quality,transform]"
+ARG PYTHON_EXTRAS=quality,transform
+RUN pip install -e ".[${PYTHON_EXTRAS}]"
 
 COPY . .

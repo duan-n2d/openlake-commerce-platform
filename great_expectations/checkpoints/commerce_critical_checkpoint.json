@@ -1,0 +1,34 @@
+{
+  "name": "commerce_critical_checkpoint",
+  "tables": [
+    {
+      "schema": "silver", "name": "orders",
+      "expectations": [
+        {"type": "ExpectTableRowCountToBeBetween", "kwargs": {"min_value": 1}},
+        {"type": "ExpectColumnValuesToNotBeNull", "kwargs": {"column": "order_id"}},
+        {"type": "ExpectColumnValuesToBeUnique", "kwargs": {"column": "order_id"}},
+        {"type": "ExpectColumnValuesToBeInSet", "kwargs": {"column": "order_status", "value_set": ["created", "confirmed", "paid", "packed", "shipped", "delivered", "cancelled", "returned"]}},
+        {"type": "ExpectColumnValuesToBeBetween", "kwargs": {"column": "order_total", "min_value": 0}}
+      ]
+    },
+    {
+      "schema": "silver", "name": "payments",
+      "expectations": [
+        {"type": "ExpectTableRowCountToBeBetween", "kwargs": {"min_value": 1}},
+        {"type": "ExpectColumnValuesToNotBeNull", "kwargs": {"column": "payment_id"}},
+        {"type": "ExpectColumnValuesToBeUnique", "kwargs": {"column": "payment_id"}},
+        {"type": "ExpectColumnValuesToBeBetween", "kwargs": {"column": "amount", "min_value": 0}},
+        {"type": "ExpectColumnValuesToBeInSet", "kwargs": {"column": "payment_status", "value_set": ["authorized", "captured", "failed", "refunded", "cancelled"]}}
+      ]
+    },
+    {
+      "schema": "bronze", "name": "raw_cdc_events",
+      "expectations": [
+        {"type": "ExpectTableRowCountToBeBetween", "kwargs": {"min_value": 1}},
+        {"type": "ExpectColumnValuesToNotBeNull", "kwargs": {"column": "event_id"}},
+        {"type": "ExpectColumnValuesToBeUnique", "kwargs": {"column": "event_id"}},
+        {"type": "ExpectColumnValuesToBeInSet", "kwargs": {"column": "op", "value_set": ["r", "c", "u", "d"]}}
+      ]
+    }
+  ]
+}
