@@ -1,0 +1,43 @@
+{
+  "datasets": {
+    "revenue": {"table": "mart_daily_revenue", "time": "order_date"},
+    "products": {"table": "mart_product_performance"},
+    "realtime": {"table": "realtime_order_metrics", "time": "metric_minute"},
+    "payments": {"table": "mart_payment_health", "time": "metric_minute"},
+    "campaigns": {"table": "mart_campaign_performance"},
+    "customers": {"table": "mart_customer_360"},
+    "inventory": {"table": "mart_inventory_risk"},
+    "quality": {"table": "mart_data_quality_latest", "upstream": "mart_data_quality", "sql": "SELECT * FROM iceberg.gold.mart_data_quality WHERE validated_at = (SELECT max(validated_at) FROM iceberg.gold.mart_data_quality)"}
+  },
+  "dashboards": [
+    {"key": "executive-revenue", "title": "OpenLake · Executive revenue", "description": "Daily booked and captured revenue, order volume, and product performance.", "charts": [
+      {"key": "daily-revenue", "title": "Booked vs captured revenue", "dataset": "revenue", "type": "line", "metrics": {"Booked revenue": "SUM(gross_revenue)", "Captured revenue": "SUM(captured_revenue)"}},
+      {"key": "revenue-total", "title": "Total captured revenue", "dataset": "revenue", "type": "number", "metrics": {"Captured revenue": "SUM(captured_revenue)"}},
+      {"key": "product-performance", "title": "Product performance", "dataset": "products", "type": "table", "columns": ["sku", "product_name", "category", "units_sold", "gross_revenue"]}
+    ]},
+    {"key": "realtime-orders", "title": "OpenLake · Realtime orders", "description": "Mutable minute aggregates include late updates, refunds, and deletes.", "charts": [
+      {"key": "realtime-orders", "title": "Orders per minute", "dataset": "realtime", "type": "line", "grain": "PT1M", "metrics": {"Orders": "SUM(order_count)"}},
+      {"key": "realtime-payments", "title": "Payment success rate", "dataset": "realtime", "type": "line", "grain": "PT1M", "metrics": {"Success rate": "AVG(payment_success_rate)"}, "format": ".1%"}
+    ]},
+    {"key": "payment-health", "title": "OpenLake · Payment health", "description": "Payment attempts, failures, and captured payments by processing minute.", "charts": [
+      {"key": "payment-failures", "title": "Failed payment rate", "dataset": "payments", "type": "line", "grain": "PT1M", "metrics": {"Failure rate": "AVG(failed_payment_rate)"}, "format": ".1%"},
+      {"key": "payment-attempts", "title": "Payment attempts", "dataset": "payments", "type": "table", "columns": ["metric_minute", "total_payments", "captured_payments", "failed_payments", "failed_payment_rate"]}
+    ]},
+    {"key": "campaign-performance", "title": "OpenLake · Campaign performance", "description": "Purchasing sessions divided by known sessions; revenue uses captured payments.", "charts": [
+      {"key": "campaign-conversion", "title": "Campaign conversion and revenue", "dataset": "campaigns", "type": "table", "columns": ["campaign_code", "channel", "sessions", "conversions", "conversion_rate", "attributed_revenue"]},
+      {"key": "campaign-revenue", "title": "Attributed revenue", "dataset": "campaigns", "type": "number", "metrics": {"Attributed revenue": "SUM(attributed_revenue)"}}
+    ]},
+    {"key": "customer-360", "title": "OpenLake · Customer 360", "description": "Order totals and browsing activity are aggregated separately to avoid revenue fan-out.", "charts": [
+      {"key": "customer-profiles", "title": "Customer value and engagement", "dataset": "customers", "type": "table", "columns": ["full_name", "loyalty_tier", "city", "lifetime_orders", "lifetime_revenue", "known_sessions", "last_activity_at"]},
+      {"key": "customer-count", "title": "Known customers", "dataset": "customers", "type": "number", "metrics": {"Customers": "COUNT(*)"}, "format": ",d"}
+    ]},
+    {"key": "inventory-risk", "title": "OpenLake · Inventory risk", "description": "Warehouse stock levels with critical, reorder, watch, and healthy classifications.", "charts": [
+      {"key": "inventory-stock", "title": "Stock by SKU and warehouse", "dataset": "inventory", "type": "table", "columns": ["sku", "product_name", "warehouse_code", "quantity_on_hand", "reorder_threshold", "risk_level"]},
+      {"key": "inventory-critical", "title": "Critical or reorder locations", "dataset": "inventory", "type": "number", "metrics": {"At-risk locations": "SUM(CASE WHEN risk_level IN ('critical', 'reorder') THEN 1 ELSE 0 END)"}, "format": ",d"}
+    ]},
+    {"key": "data-quality", "title": "OpenLake · Data quality", "description": "Results from the most recent real Great Expectations checkpoint, including failed checks.", "charts": [
+      {"key": "quality-results", "title": "Latest checkpoint by dataset", "dataset": "quality", "type": "table", "columns": ["validated_at", "dataset", "success", "evaluated_checks", "failed_checks"]},
+      {"key": "quality-failures", "title": "Failed expectations", "dataset": "quality", "type": "number", "metrics": {"Failed checks": "SUM(failed_checks)"}, "format": ",d"}
+    ]}
+  ]
+}

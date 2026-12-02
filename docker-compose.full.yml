@@ -1,89 +1,215 @@
-name: openlake-commerce-platform-full
+# DataHub 1.0.0 quickstart components with a persistent KRaft metadata broker.
+# Run with docker-compose.yml; do not start this overlay alone.
+x-datahub-env: &datahub-env
+  EBEAN_DATASOURCE_DRIVER: com.mysql.cj.jdbc.Driver
+  EBEAN_DATASOURCE_HOST: datahub-mysql:3306
+  EBEAN_DATASOURCE_URL: jdbc:mysql://datahub-mysql:3306/datahub?useSSL=false&allowPublicKeyRetrieval=true&useUnicode=yes&characterEncoding=UTF-8
+  EBEAN_DATASOURCE_USERNAME: datahub
+  EBEAN_DATASOURCE_PASSWORD: ${DATAHUB_MYSQL_PASSWORD:-datahub}
+  ELASTICSEARCH_HOST: datahub-elasticsearch
+  ELASTICSEARCH_PORT: 9200
+  KAFKA_BOOTSTRAP_SERVER: datahub-kafka:9092
+  KAFKA_SCHEMAREGISTRY_URL: http://datahub-schema-registry:8081
+  GRAPH_SERVICE_IMPL: elasticsearch
+  ENTITY_REGISTRY_CONFIG_PATH: /datahub/datahub-gms/resources/entity-registry.yml
 
 services:
+  api:
+    environment:
+      OPENLINEAGE_URL: http://datahub-gms:8080/openapi/openlineage/api/v1/lineage
+      OPENLINEAGE_STRICT: "false"
+  runner:
+    environment:
+      OPENLINEAGE_URL: http://datahub-gms:8080/openapi/openlineage/api/v1/lineage
+      OPENLINEAGE_STRICT: "true"
+  dagster:
+    environment:
+      OPENLINEAGE_URL: http://datahub-gms:8080/openapi/openlineage/api/v1/lineage
+      OPENLAKE_OBSERVABILITY_ENABLED: "true"
+
+  datahub-kafka:
+    image: apache/kafka:4.0.0
+    profiles: [catalog, full]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://datahub-kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@datahub-kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_MESSAGE_MAX_BYTES: 5242880
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+    volumes: [datahub_kafka:/var/lib/kafka/data]
+    healthcheck:
+      test: [CMD-SHELL, '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null']
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    networks: [openlake]
+
   datahub-mysql:
-    image: mysql:8.4
-    profiles: ["catalog", "full"]
+    image: mysql:8.0.36
+    profiles: [catalog, full]
     environment:
       MYSQL_DATABASE: datahub
       MYSQL_USER: datahub
-      MYSQL_PASSWORD: datahub
-      MYSQL_ROOT_PASSWORD: datahub
-    ports:
-      - "3306:3306"
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
-    volumes:
-      - datahub_mysql:/var/lib/mysql
-    networks:
-      - openlake
+      MYSQL_PASSWORD: ${DATAHUB_MYSQL_PASSWORD:-datahub}
+      MYSQL_ROOT_PASSWORD: ${DATAHUB_MYSQL_ROOT_PASSWORD:-datahub}
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_bin]
+    volumes: [datahub_mysql:/var/lib/mysql]
+    healthcheck:
+      test: [CMD-SHELL, 'mysqladmin ping -h localhost -u datahub --password="$${MYSQL_PASSWORD}"']
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    networks: [openlake]
 
   datahub-elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:7.17.23
-    profiles: ["catalog", "full"]
+    profiles: [catalog, full]
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
-      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
-    ports:
-      - "9200:9200"
-    volumes:
-      - datahub_elasticsearch:/usr/share/elasticsearch/data
-    networks:
-      - openlake
+      ES_JAVA_OPTS: -Xms256m -Xmx512m
+    volumes: [datahub_elasticsearch:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s"']
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    networks: [openlake]
+
+  datahub-schema-registry:
+    image: confluentinc/cp-schema-registry:7.4.0
+    profiles: [catalog, full]
+    depends_on:
+      datahub-kafka: {condition: service_healthy}
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: datahub-schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: datahub-kafka:9092
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+      SCHEMA_REGISTRY_HEAP_OPTS: -Xms128m -Xmx256m
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8081/subjects]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    networks: [openlake]
+
+  datahub-mysql-setup:
+    image: acryldata/datahub-mysql-setup:${DATAHUB_VERSION:-v1.0.0}
+    profiles: [catalog, full]
+    environment:
+      MYSQL_HOST: datahub-mysql
+      MYSQL_PORT: 3306
+      MYSQL_USERNAME: datahub
+      MYSQL_PASSWORD: ${DATAHUB_MYSQL_PASSWORD:-datahub}
+      DATAHUB_DB_NAME: datahub
+    depends_on:
+      datahub-mysql: {condition: service_healthy}
+    networks: [openlake]
+
+  datahub-elasticsearch-setup:
+    image: acryldata/datahub-elasticsearch-setup:${DATAHUB_VERSION:-v1.0.0}
+    profiles: [catalog, full]
+    environment:
+      ELASTICSEARCH_HOST: datahub-elasticsearch
+      ELASTICSEARCH_PORT: 9200
+      ELASTICSEARCH_PROTOCOL: http
+      ELASTICSEARCH_USE_SSL: "false"
+      USE_AWS_ELASTICSEARCH: "false"
+    depends_on:
+      datahub-elasticsearch: {condition: service_healthy}
+    networks: [openlake]
+
+  datahub-kafka-setup:
+    image: acryldata/datahub-kafka-setup:${DATAHUB_VERSION:-v1.0.0}
+    profiles: [catalog, full]
+    environment:
+      KAFKA_BOOTSTRAP_SERVER: datahub-kafka:9092
+      SCHEMA_REGISTRY_URL: http://datahub-schema-registry:8081
+      DATAHUB_PRECREATE_TOPICS: "true"
+      USE_CONFLUENT_SCHEMA_REGISTRY: "true"
+    depends_on:
+      datahub-kafka: {condition: service_healthy}
+      datahub-schema-registry: {condition: service_healthy}
+    networks: [openlake]
+
+  datahub-upgrade:
+    image: acryldata/datahub-upgrade:${DATAHUB_VERSION:-v1.0.0}
+    profiles: [catalog, full]
+    command: [-u, SystemUpdate]
+    environment:
+      <<: *datahub-env
+      ELASTICSEARCH_INDEX_BUILDER_MAPPINGS_REINDEX: "true"
+      ELASTICSEARCH_INDEX_BUILDER_SETTINGS_REINDEX: "true"
+      ELASTICSEARCH_BUILD_INDICES_CLONE_INDICES: "false"
+      BACKFILL_BROWSE_PATHS_V2: "true"
+      REPROCESS_DEFAULT_BROWSE_PATHS_V2: "false"
+      DATAHUB_GMS_HOST: datahub-gms
+      DATAHUB_GMS_PORT: 8080
+      JAVA_OPTS: -Xms256m -Xmx768m
+    depends_on:
+      datahub-mysql-setup: {condition: service_completed_successfully}
+      datahub-elasticsearch-setup: {condition: service_completed_successfully}
+      datahub-kafka-setup: {condition: service_completed_successfully}
+    networks: [openlake]
 
   datahub-gms:
     image: acryldata/datahub-gms:${DATAHUB_VERSION:-v1.0.0}
-    profiles: ["catalog", "full"]
+    profiles: [catalog, full]
     environment:
+      <<: *datahub-env
       DATAHUB_SERVER_TYPE: quickstart
       DATAHUB_TELEMETRY_ENABLED: "false"
-      EBEAN_DATASOURCE_DRIVER: com.mysql.cj.jdbc.Driver
-      EBEAN_DATASOURCE_URL: jdbc:mysql://datahub-mysql:3306/datahub?verifyServerCertificate=false&useSSL=true&useUnicode=yes&characterEncoding=UTF-8
-      EBEAN_DATASOURCE_USERNAME: datahub
-      EBEAN_DATASOURCE_PASSWORD: datahub
-      ELASTICSEARCH_HOST: datahub-elasticsearch
-      ELASTICSEARCH_PORT: 9200
-      KAFKA_BOOTSTRAP_SERVER: kafka:9092
-      SCHEMA_REGISTRY_URL: http://schema-registry:8081
-    ports:
-      - "8085:8080"
+      MAE_CONSUMER_ENABLED: "true"
+      MCE_CONSUMER_ENABLED: "true"
+      PE_CONSUMER_ENABLED: "true"
+      METADATA_SERVICE_AUTH_ENABLED: "false"
+      ES_BULK_REFRESH_POLICY: WAIT_UNTIL
+      GRAPH_SERVICE_DIFF_MODE_ENABLED: "true"
+      JAVA_OPTS: -Xms512m -Xmx1g
+    ports: [127.0.0.1:8085:8080]
     depends_on:
-      - datahub-mysql
-      - datahub-elasticsearch
-      - kafka
-    networks:
-      - openlake
+      datahub-upgrade: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/health]
+      interval: 10s
+      timeout: 10s
+      retries: 40
+      start_period: 60s
+    networks: [openlake]
 
   datahub-frontend:
     image: acryldata/datahub-frontend-react:${DATAHUB_VERSION:-v1.0.0}
-    profiles: ["catalog", "full"]
+    profiles: [catalog, full]
     environment:
       DATAHUB_GMS_HOST: datahub-gms
       DATAHUB_GMS_PORT: 8080
-      DATAHUB_SECRET: local-datahub-secret
-    ports:
-      - "9002:9002"
+      DATAHUB_SECRET: ${DATAHUB_SECRET:-openlake-local-datahub-secret}
+      DATAHUB_APP_VERSION: "1.0"
+      JAVA_OPTS: -Xms256m -Xmx512m -Dhttp.port=9002 -Dconfig.file=datahub-frontend/conf/application.conf -Djava.security.auth.login.config=datahub-frontend/conf/jaas.conf -Dpidfile.path=/dev/null
+      KAFKA_BOOTSTRAP_SERVER: datahub-kafka:9092
+      DATAHUB_TRACKING_TOPIC: DataHubUsageEvent_v1
+      ELASTIC_CLIENT_HOST: datahub-elasticsearch
+      ELASTIC_CLIENT_PORT: 9200
+    ports: [127.0.0.1:9002:9002]
     depends_on:
-      - datahub-gms
-    networks:
-      - openlake
-
-  datahub-ingestion:
-    image: acryldata/datahub-ingestion:${DATAHUB_VERSION:-v1.0.0-slim}
-    profiles: ["catalog", "full"]
-    entrypoint: ["sleep", "infinity"]
-    volumes:
-      - ./infra/datahub/recipes:/recipes:ro
-      - ./dbt:/dbt:ro
-    depends_on:
-      - datahub-gms
-    networks:
-      - openlake
-
-networks:
-  openlake:
-    external: false
+      datahub-gms: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:9002/]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    networks: [openlake]
 
 volumes:
+  datahub_kafka:
   datahub_mysql:
   datahub_elasticsearch:

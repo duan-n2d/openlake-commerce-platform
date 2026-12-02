@@ -50,6 +50,15 @@ dagster:
 superset:
 	$(COMPOSE) --profile bi up -d superset
 
+addons:
+	python scripts/pipeline.py addons
+
+metadata:
+	python scripts/pipeline.py metadata
+
+bi-check:
+	python scripts/pipeline.py bi-check
+
 api:
 	uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import re
-from contextlib import closing
+from contextlib import closing, nullcontext
 from threading import RLock
 from typing import Any
 
 import trino
 from cachetools import TTLCache, cachedmethod
 
+from common.lineage import traced_job, warehouse
 from common.settings import PlatformSettings
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -32,7 +33,18 @@ class AnalyticsRepository:
 
     @cachedmethod(lambda self: self._cache, lock=lambda self: self._cache_lock)
     def query(self, sql: str) -> list[dict[str, Any]]:
-        with closing(self._connection()) as conn, closing(conn.cursor()) as cur:
+        tables = list(dict.fromkeys(re.findall(r"(?:FROM|JOIN)\s+([A-Za-z_][\w.]*)", sql, re.I)))
+        tables = [
+            name
+            for name in tables
+            if "information_schema" not in name and not name.startswith("system.")
+        ]
+        refs = [
+            warehouse(name if "." in name else f"{self.settings.trino_schema}.{name}")
+            for name in tables
+        ]
+        trace = traced_job(f"analytics.read.{tables[0]}", inputs=refs) if refs else nullcontext()
+        with trace, closing(self._connection()) as conn, closing(conn.cursor()) as cur:
             cur.execute(sql)
             columns = [column[0] for column in cur.description]
             return [dict(zip(columns, row, strict=True)) for row in cur.fetchall()]
