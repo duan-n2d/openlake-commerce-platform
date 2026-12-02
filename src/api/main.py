@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -16,6 +17,7 @@ app = FastAPI(
 )
 
 
+@lru_cache(maxsize=1)
 def get_repository() -> AnalyticsRepository:
     return AnalyticsRepository()
 
