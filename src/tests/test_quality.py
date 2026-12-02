@@ -38,4 +38,9 @@ def test_real_gx_checkpoint_rejects_bad_source_data(
     manifest.write_text(json.dumps(config), encoding="utf-8")
     report = tmp_path / "report.json"
     assert run_checkpoint(f"sqlite:///{database.as_posix()}", manifest, report) is success
-    assert json.loads(report.read_text())["success"] is success
+    payload = json.loads(report.read_text())
+    assert payload["success"] is success
+    validation = payload["validation_results"][0]
+    assert validation["dataset"] == "main.orders"
+    assert validation["success"] is success
+    assert (validation["statistics"]["unsuccessful_expectations"] == 0) is success

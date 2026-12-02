@@ -13,7 +13,7 @@ A local ecommerce data platform: Postgres → Debezium → Kafka → Flink → I
 - An end-to-end bootstrap command, runtime checks, disposable CDC mutation probes, and a manually runnable GitHub integration workflow.
 - A persistent Postgres-backed Polaris metastore and a MinIO image built from pinned community source. The old public MinIO images and binary archives are no longer available.
 
-Superset dashboard definitions and DataHub recipes remain optional scaffolding. The supplied dashboard YAML is a design document, not an importable Superset export. OpenLineage transport and DataHub ingestion are not part of the verified pipeline. This is a local development project, not a production deployment.
+Superset provisions seven dashboards with fifteen charts over live Trino data. DataHub publishes live source/Kafka/warehouse schemas, dbt dependencies, and dashboard relationships. OpenLineage records actual batch outcomes and observed streaming runs, with a durable local journal and optional DataHub delivery. This is a local development project, not a production deployment.
 
 ## Run the pipeline
 
@@ -120,7 +120,21 @@ docker compose --profile quality up -d --build dagster
 
 Its asset job verifies ingestion before building/testing dbt and running GX. The hourly schedule is defined but stopped by default; enable it in Dagster only when wanted. Cluster provisioning and Flink submission are handled by bootstrap, so the Dagster container does not need a Docker socket or CLI.
 
-Superset (`bi`) and DataHub (`catalog` in `docker-compose.full.yml`) are separate, unfinished integrations. They are not prerequisites for the working pipeline command. See the corresponding READMEs/recipes for current limitations.
+To add Superset, DataHub, and OpenLineage after a successful bootstrap:
+
+```bash
+python scripts/pipeline.py addons
+# Or provision everything from the beginning:
+python scripts/pipeline.py bootstrap --with-addons --generate-orders 3
+```
+
+Allow at least 16 GB RAM for the complete stack. DataHub uses a separate persistent metadata Kafka broker, MySQL, Elasticsearch, and schema registry. Initialization jobs run before GMS and the frontend. The command verifies actual chart queries, exports/imports a native Superset ZIP, publishes metadata, replays the lineage journal, and checks stored relationships and search results. Rerun with `addons --skip-build` to reuse images and stable asset identities.
+
+Superset is at http://localhost:8088 (`admin` / `admin`); DataHub is at http://localhost:9002 (`datahub` / `datahub`). These are local development defaults. Configure Superset credentials and secrets before first initialization; its bootstrap does not reset existing passwords. See [Superset](superset/README.md), [metadata publishing](infra/datahub/recipes/README.md), and [OpenLineage](openlineage/README.md) for details.
+
+For Dagster to also verify BI and publish metadata, start it with the full overlay and `quality` profile. The overlay enables the two additional assets. The core-only Dagster job retains four assets and can run independently of the add-ons.
+
+The manual integration workflow has an `include_addons` option and a runner label input. Choose a runner with at least 16 GB RAM for the full test; its default hosted runner only runs the core pipeline.
 
 ## Troubleshooting
 

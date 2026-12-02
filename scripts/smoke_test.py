@@ -16,7 +16,11 @@ REQUIRED_PATHS = [
     "dbt/dbt_project.yml",
     "dagster_project/definitions.py",
     "great_expectations/checkpoints/commerce_critical_checkpoint.json",
-    "superset/dashboards/openlake_commerce_dashboard.yaml",
+    "superset/dashboards/commerce.json",
+    "superset/dashboards/openlake_commerce_dashboard.zip",
+    "superset/bootstrap.py",
+    "src/common/metadata.py",
+    "src/common/lineage.py",
 ]
 
 

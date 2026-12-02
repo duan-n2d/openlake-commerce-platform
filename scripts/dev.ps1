@@ -1,6 +1,6 @@
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("pipeline", "up", "down", "restart", "logs", "seed", "generate", "topics", "register-connector", "flink-job", "dbt-run", "dbt-test", "ge-check", "dagster", "superset", "api", "smoke", "smoke-runtime", "compose-config", "clean")]
+    [ValidateSet("pipeline", "up", "down", "restart", "logs", "seed", "generate", "topics", "register-connector", "flink-job", "dbt-run", "dbt-test", "ge-check", "dagster", "superset", "addons", "metadata", "bi-check", "api", "smoke", "smoke-runtime", "compose-config", "clean")]
     [string]$Command = "up"
 )
 
@@ -26,6 +26,9 @@ switch ($Command) {
     "ge-check" { python scripts/pipeline.py quality }
     "dagster" { docker compose --profile quality up -d dagster }
     "superset" { docker compose --profile bi up -d superset }
+    "addons" { python scripts/pipeline.py addons }
+    "metadata" { python scripts/pipeline.py metadata }
+    "bi-check" { python scripts/pipeline.py bi-check }
     "api" { uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload }
     "smoke" { python scripts/smoke_test.py --static }
     "smoke-runtime" { python scripts/pipeline.py smoke }

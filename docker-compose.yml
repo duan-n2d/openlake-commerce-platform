@@ -26,6 +26,12 @@ x-python-service: &python-service
     MINIO_ENDPOINT: http://minio:9000
     MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
     MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    OPENLINEAGE_URL: ${OPENLINEAGE_URL:-}
+    OPENLINEAGE_JOURNAL: /app/logs/openlineage/events.jsonl
+    DATAHUB_GMS_URL: http://datahub-gms:8080
+    SUPERSET_URL: http://superset:8088
+    SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+    SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
   volumes:
     - ./:/app
   working_dir: /app
@@ -246,7 +252,7 @@ services:
       minio:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/v1/info >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/v1/info | grep -Eq '\"starting\"[[:space:]]*:[[:space:]]*false'"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -351,20 +357,33 @@ services:
         condition: service_completed_successfully
 
   superset:
-    image: ${SUPERSET_IMAGE:-apache/superset:4.1.1}
+    image: ${SUPERSET_IMAGE:-openlake/superset:4.1.1-local}
+    build:
+      context: .
+      dockerfile: infra/superset/Dockerfile
     profiles: ["bi", "full"]
     ports:
       - "8088:8088"
     environment:
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-change-me-for-local-dev}
+      SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-admin}
+      SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
     volumes:
       - ./infra/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
-      - ./superset/dashboards:/app/imports:ro
+      - ./superset:/app/openlake/superset:ro
+      - ./infra/superset/start.sh:/app/openlake/start.sh:ro
       - superset_home:/app/superset_home
-    command: ["/bin/sh", "-c", "superset db upgrade && superset fab create-admin --username admin --firstname OpenLake --lastname Admin --email admin@example.com --password admin || true && superset init && superset run -h 0.0.0.0 -p 8088"]
+    command: ["/bin/sh", "/app/openlake/start.sh"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
     depends_on:
       trino:
-        condition: service_started
+        condition: service_healthy
     networks:
       - openlake
 

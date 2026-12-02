@@ -18,6 +18,9 @@ jobs:
       - run: ruff check .
       - run: python -m pytest
       - run: dagster definitions validate -m dagster_project.definitions
+      - run: dagster definitions validate -m dagster_project.definitions
+        env:
+          OPENLAKE_OBSERVABILITY_ENABLED: "true"
       - run: python scripts/render_ingestion.py --check
       - name: Static smoke test
         run: python scripts/smoke_test.py --static
