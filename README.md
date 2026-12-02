@@ -96,7 +96,9 @@ docker compose -f docker-compose.yml -f docker-compose.full.yml --profile full c
 
 The SQL regression tests use SQLite fixtures to catch aggregation bugs. Quality tests execute real GX Checkpoints against SQLite, including negative, duplicate, invalid-status, and empty inputs. Neither replaces the full pipeline test.
 
-Verified locally on December 2, 2026: 19 Python tests; 24 dbt models and 37 data tests on Trino; nine source freshness checks; GX validation of all three critical datasets; CDC create/update/refund/delete probes; API/source revenue reconciliation; Dagster definition loading; and a complete bootstrap rerun that reused one active writer. Tests ran against Docker Engine in Ubuntu/WSL. BI and metadata add-ons were not included in this validation.
+Core pipeline verified locally on December 2, 2026: 24 dbt models and 37 data tests on Trino; nine source freshness checks; GX validation of all three critical datasets; CDC create/update/refund/delete probes; API/source revenue reconciliation; and a complete bootstrap rerun that reused one active writer. Tests ran against Docker Engine in Ubuntu/WSL.
+
+Add-ons verified on December 3, 2026: 24 Python tests; both Dagster modes; fifteen real chart queries with native ZIP export/reimport; sixty cataloged datasets, seven dashboards, and fifteen charts; stored source-to-dashboard relationships; searchable OpenLineage jobs; journal replay; and DataHub frontend availability. The add-on bootstrap fails on transport, query, metadata, or verification errors.
 
 The live bootstrap verifies all ten source/silver row counts and unique IDs, Debezium task states, one running Flink job with completed checkpoints, bronze ingestion, CDC insert/update/delete, dbt tests/freshness, quality results, and API revenue reconciliation. Stop any continuously running generator before using the snapshot/revenue checks: they compare independently committed snapshots and expect a quiet source.
 
