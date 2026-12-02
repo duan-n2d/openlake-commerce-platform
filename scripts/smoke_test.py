@@ -15,7 +15,7 @@ REQUIRED_PATHS = [
     "scripts/create_iceberg_tables.sql",
     "dbt/dbt_project.yml",
     "dagster_project/definitions.py",
-    "great_expectations/checkpoints/commerce_critical_checkpoint.yml",
+    "great_expectations/checkpoints/commerce_critical_checkpoint.json",
     "superset/dashboards/openlake_commerce_dashboard.yaml",
 ]
 
@@ -36,11 +36,31 @@ def static_check(root: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--static", action="store_true")
+    parser.add_argument("--runtime", action="store_true")
+    parser.add_argument("--phase", choices=["ingestion", "all"], default="all")
+    parser.add_argument(
+        "--cdc",
+        action="store_true",
+        help="Probe customer/order/payment CDC and clean up the fixtures",
+    )
+    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--api-url", default="http://api:8000")
+    parser.add_argument("--flink-url", default="http://flink-jobmanager:8081")
     args = parser.parse_args()
+    if args.static == args.runtime:
+        parser.error("Choose exactly one of --static or --runtime")
     if args.static:
         static_check(Path(__file__).resolve().parents[1])
     else:
-        raise SystemExit("Only --static is implemented for local no-Docker validation.")
+        from common.runtime_checks import runtime_check
+
+        runtime_check(
+            phase=args.phase,
+            cdc=args.cdc,
+            timeout=args.timeout,
+            api_url=args.api_url,
+            flink_url=args.flink_url,
+        )
 
 
 if __name__ == "__main__":

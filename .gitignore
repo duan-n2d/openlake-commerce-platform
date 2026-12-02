@@ -16,6 +16,8 @@ target/
 .dbt/
 dbt/target/
 dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml
 great_expectations/uncommitted/
 superset_home/
 *.pyc

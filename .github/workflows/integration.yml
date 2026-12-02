@@ -1,0 +1,33 @@
+name: Full pipeline integration
+
+on:
+  workflow_dispatch:
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python scripts/pipeline.py bootstrap --generate-orders 3
+      - name: Rerun bootstrap to catch duplicate writers and non-idempotent initialization
+        run: python scripts/pipeline.py bootstrap --skip-build
+      - name: Capture diagnostics
+        if: always()
+        run: |
+          mkdir -p logs
+          docker compose --profile core --profile streaming --profile lakehouse ps -a > logs/services.txt
+          docker compose --profile core --profile streaming --profile lakehouse logs --no-color > logs/compose.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipeline-diagnostics
+          path: |
+            logs/
+            dbt/target/
+            great_expectations/uncommitted/
+      - run: docker compose --profile core --profile streaming --profile lakehouse down
+        if: always()

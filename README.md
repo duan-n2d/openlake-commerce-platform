@@ -1,231 +1,155 @@
 # OpenLake Commerce Platform
 
-OpenLake Commerce Platform is a local, open-source modern data engineering project for an ecommerce and customer data platform use case. It is designed to cover CDC ingestion, stream processing, lakehouse storage, open table formats, SQL federation, dimensional modeling, orchestration, data quality, metadata, BI, API serving, and CI/CD without paid cloud services.
+A local ecommerce data platform: Postgres → Debezium → Kafka → Flink → Iceberg on MinIO/Polaris → Trino → dbt → FastAPI. Great Expectations validates the persisted data; Dagster can refresh marts after ingestion is running.
 
-**This is a work in progress. The full stack has not been run end to end** (see [Project Status](#project-status)).
+## What is implemented
 
-Target design: operational Postgres tables change continuously, Debezium captures row-level changes into Kafka KRaft, Flink processes CDC and behavioral events into Iceberg tables on MinIO through Polaris, Trino queries the lakehouse, dbt builds marts, Dagster orchestrates assets, Great Expectations validates critical datasets, OpenLineage/DataHub document metadata flow, Superset visualizes metrics, and FastAPI serves analytics endpoints.
+- Ten operational tables, realistic order/payment/clickstream generation, and a pre-provisioned logical replication publication.
+- Bronze CDC envelopes with stable topic/partition/offset identifiers, plus current-state silver tables for all ten sources. Iceberg v2 primary keys and upserts handle updates, deletes, and replay.
+- One Flink statement-set job writes all sinks with coordinated checkpoints. Realtime order metrics aggregate payments per order before joining, avoiding revenue multiplication. Campaign conversion counts purchasing sessions.
+- dbt staging, facts, dimensions, and marts in explicit `silver`/`gold` schemas, with a checked-in environment-aware profile, tests, and source freshness checks.
+- FastAPI with a shared, synchronized TTL cache and explicit Trino resource cleanup. Customer 360 aggregates orders separately from clickstream activity.
+- Great Expectations 1.x table assets, suites, validation definitions, and a Python Checkpoint. Invalid or empty critical datasets fail the command and produce a JSON report.
+- An end-to-end bootstrap command, runtime checks, disposable CDC mutation probes, and a manually runnable GitHub integration workflow.
+- A persistent Postgres-backed Polaris metastore and a MinIO image built from pinned community source. The old public MinIO images and binary archives are no longer available.
 
-## Project Status
+Superset dashboard definitions and DataHub recipes remain optional scaffolding. The supplied dashboard YAML is a design document, not an importable Superset export. OpenLineage transport and DataHub ingestion are not part of the verified pipeline. This is a local development project, not a production deployment.
 
-The repository has never been run end to end. Docker was not available on the machine it was written on, so none of the containers, the CDC flow, the Flink job, dbt, Great Expectations, Dagster, or Superset have been exercised against real services.
+## Run the pipeline
 
-### Works today (verified without Docker)
+Requirements: Docker Engine/Desktop with Compose, Python 3.11+, roughly 16 GB available RAM, and disk space for the images/build cache. The first build downloads Python dependencies and compiles MinIO from its pinned source release.
 
-- **Data generator** (`src/data_generator/`), with unit tests. The Postgres schema and seed (`infra/postgres/init.sql`, `scripts/init_postgres.py`) are written but have not been run against a database.
-- **FastAPI analytics API** (`src/api/`). Tests run it against an in-memory fake repository; the real repository queries Trino.
-- **Unit tests** (`python -m pytest`), **ruff**, a static smoke test (`scripts/smoke_test.py --static`), and `docker compose config` validation, all run in GitHub Actions CI.
-
-### Review updates (December 2026)
-
-- Customer 360 aggregates orders and activity separately so clickstream events cannot multiply lifetime revenue.
-- Campaign conversion rate measures the share of distinct sessions containing a purchase; repeated purchases in one session count as one conversion.
-- The Postgres writer adapts clickstream properties with Psycopg `Jsonb` without changing the generated events.
-- The API shares a repository across requests so the configured TTL cache is effective, synchronizes cache access, and explicitly closes Trino cursors and connections on success or failure.
-- Regression tests exercise the portable mart SQL with SQLite fixtures, Psycopg JSONB adaptation, and API cache/resource behavior. These checks do not validate Trino SQL compatibility or a live CDC pipeline.
-
-The next priorities remain completing and validating the silver ingestion layer, provisioning a runnable Flink image and connectors, migrating the quality runner to Great Expectations 1.x, and adding runtime smoke checks. The full stack remains unverified.
-
-### Not working / work in progress
-
-- **Silver layer is incomplete.** `dbt/models/sources/sources.yml` declares 9 silver tables (customers, products, campaigns, orders, order_items, payments, shipments, inventory, clickstream_events), but `scripts/create_iceberg_tables.sql` and the Flink SQL only create `silver.orders`, `silver.payments`, and `silver.inventory`. Six of the nine staging models (and the marts built on them) therefore have no source table to read from.
-- **Flink job cannot run as configured.** `flink_jobs/jobs/commerce_streaming_job.py` is a PyFlink job, but the stock `flink:1.20.0` image has no Python/PyFlink, and the Kafka and Iceberg connector JARs are not included (`infra/flink/lib/` is empty; see [flink_jobs/README.md](flink_jobs/README.md)).
-- **Great Expectations check is broken.** The checkpoint YAML uses the pre-1.0 (V0) config format, while `pyproject.toml` pins `great-expectations>=1.0`, and `scripts/run_quality_checks.py` calls the `great_expectations checkpoint run` CLI, which was removed in GE 1.0.
-- **Dagster** (`dagster_project/definitions.py`) defines assets that shell out to the scripts above, plus an asset job and an hourly schedule. No sensors exist; `dagster_project/sensors/README.md` lists suggestions only.
-- **OpenLineage** is README-only: `openlineage-python` is an optional dependency, but no code emits lineage events.
-- **Superset**: `superset/dashboards/openlake_commerce_dashboard.yaml` is a hand-written description of planned pages, not a Superset export, so it cannot be imported.
-- **`make up` is not enough for the API.** The `core` profile starts Postgres, Kafka, Debezium, and the API, but Trino is in the `lakehouse` profile, so every endpoint except `/health` fails until `lakehouse` is also started (and tables exist).
-- **Runtime smoke test is not implemented.** `scripts/smoke_test.py` only supports `--static`.
-
-## Design Goals
-
-- Use CDC (Debezium) instead of batch CSV loading.
-- Use Kafka KRaft, not ZooKeeper-era Kafka.
-- Model bronze, silver, and gold Iceberg tables with partitioning and time-travel-ready design.
-- Cover ecommerce domains: customers, products, orders, payments, shipments, inventory, clickstream, campaigns, and support tickets (all present in the Postgres source schema).
-- Go beyond SQL: Docker Compose profiles, retry scripts, tests, CI checks, contracts, lineage, quality gates, and API serving.
-
-## Architecture
-
-Target architecture. Several parts are not working yet; see [Project Status](#project-status).
-
-```mermaid
-flowchart LR
-    GH[GitHub Actions CI/CD] -. validates .-> Repo[Repository]
-    DG[Dagster Asset Graph] -. orchestrates .-> PG[PostgreSQL OLTP]
-    DG -. runs .-> DBT[dbt Core]
-    DG -. validates .-> GE[Great Expectations]
-    PG -->|logical replication| DZ[Debezium Connect]
-    DZ -->|CDC topics| KF[Kafka KRaft]
-    KF -->|streaming CDC| FL[Flink]
-    FL -->|bronze/silver/realtime metrics| ICE[Iceberg Tables]
-    MN[MinIO S3] --- ICE
-    POL[Apache Polaris REST Catalog] --- ICE
-    ICE --> TR[Trino]
-    TR --> DBT
-    DBT --> GOLD[Gold Marts]
-    GOLD --> SUP[Superset Dashboards]
-    GOLD --> API[FastAPI Analytics API]
-    GE --> DQ[Validation Reports]
-    DG -. OpenLineage events .-> OL[OpenLineage]
-    PG -. metadata .-> DH[DataHub]
-    KF -. metadata .-> DH
-    ICE -. metadata .-> DH
-    DBT -. metadata .-> DH
-    SUP -. metadata .-> DH
-```
-
-## Tech Stack
-
-| Layer | Technology | Purpose |
-| --- | --- | --- |
-| Source | PostgreSQL, Python | OLTP schema, seed data, realistic continuous changes |
-| CDC | Debezium | Change capture from Postgres logical replication |
-| Streaming | Kafka KRaft, Flink | Durable event log and near-real-time metrics |
-| Lakehouse | MinIO, Iceberg, Polaris | Local object storage, open table format, REST catalog |
-| Query | Trino | SQL federation over Iceberg |
-| Transform | dbt Core | Staging, intermediate, dimensions, facts, marts |
-| Orchestration | Dagster | Asset-based pipeline orchestration |
-| Quality | Great Expectations | Critical data quality gates and reports |
-| Metadata | OpenLineage, DataHub | Lineage and searchable catalog |
-| BI/API | Superset, FastAPI | Dashboards and low-latency metric endpoints |
-| DevOps | Docker Compose, GitHub Actions | Local profiles, CI checks, repeatability |
-
-## Local Setup
-
-Copy environment defaults:
+From the repository root:
 
 ```bash
-cp .env.example .env
+python scripts/pipeline.py bootstrap --generate-orders 3
 ```
 
-Start the lightweight core:
+No host Python packages or `.env` file are required. Containers receive internal service addresses through Compose. To customize credentials or images, copy `.env.example` to `.env` before the first run. The application database user and Debezium replication credentials in `infra/postgres/init.sql` are local defaults; changing those identities also requires updating the initialization SQL before creating the database volume.
+
+On a Windows machine where Docker is installed inside Ubuntu/WSL, run from that Ubuntu shell:
 
 ```bash
-make up
-make seed
-make register-connector
-make topics
+cd /mnt/c/Users/dnguye22/duan/openlake-commerce-platform
+python3 scripts/pipeline.py bootstrap --generate-orders 3
 ```
 
-On Windows without `make`, use:
+Bootstrap starts core, lakehouse, and streaming services; creates Kafka topics; registers Debezium; optionally generates orders; submits or reuses the Flink job; waits for snapshots; probes CDC insert/update/delete; builds and tests dbt; runs quality checks; and verifies API revenue against the source database. It stops on the first failed command. Diagnostic errors remain visible.
 
-```powershell
-./scripts/dev.ps1 up
-./scripts/dev.ps1 seed
-./scripts/dev.ps1 register-connector
-./scripts/dev.ps1 topics
-```
-
-Start heavier profiles as needed:
+Run again without adding more orders or rebuilding images:
 
 ```bash
-docker compose --profile streaming up -d
-docker compose --profile lakehouse up -d
-docker compose --profile quality up -d
-docker compose --profile bi up -d
-docker compose -f docker-compose.yml -f docker-compose.full.yml --profile full up -d
+python scripts/pipeline.py bootstrap --skip-build
 ```
 
-> Note: `make up` starts only the `core` profile. The API needs Trino, which is in the `lakehouse` profile.
+This reuses a running writer. If Flink has failed, inspect its logs before resubmitting. Keep the Kafka log and catalog volumes together: restarting a job without a savepoint reconstructs current state by replaying retained Kafka records. The local configuration retains topics for seven days; recovery after those records expire requires a new source snapshot. Checkpoints are stored in a shared local volume; this is not an HA cluster.
 
-> This workstation currently does not have Docker or Make installed. The repository includes the commands and checks, and `scripts/dev.ps1` gives PowerShell equivalents once Docker Desktop, Rancher Desktop, or Podman-compatible Compose is available.
+## Individual operations
+
+```bash
+python scripts/pipeline.py topics
+python scripts/pipeline.py register-connector
+python scripts/pipeline.py flink-job
+python scripts/pipeline.py dbt-build
+python scripts/pipeline.py quality
+python scripts/pipeline.py smoke
+docker compose run --rm --no-deps runner python -m data_generator.cli generate --events 10
+```
+
+`make pipeline` and `./scripts/dev.ps1 pipeline` are equivalent entry points when Docker is available in that shell. `make smoke` performs static checks; `make smoke-runtime` performs live checks. Stop a stack while preserving its data:
+
+```bash
+docker compose --profile '*' down
+```
+
+`make clean` also deletes the project's volumes. Do not use it to perform an ordinary restart.
 
 ## Service URLs
 
 | Service | URL |
 | --- | --- |
-| FastAPI | http://localhost:8000/docs |
-| Kafka external listener | localhost:29092 |
+| API and OpenAPI | http://localhost:8000/docs |
 | Debezium Connect | http://localhost:8083 |
-| Flink UI | http://localhost:8081 |
+| Kafka host listener | localhost:29092 |
+| Flink | http://localhost:8081 |
 | MinIO console | http://localhost:9001 |
-| Polaris | http://localhost:8181 |
+| Polaris catalog | http://localhost:8181/api/catalog |
+| Polaris health | http://localhost:8182/q/health |
 | Trino | http://localhost:8080 |
-| Dagster | http://localhost:3000 |
-| Superset | http://localhost:8088 |
-| DataHub | http://localhost:9002 |
+| Dagster, when started | http://localhost:3000 |
 
-## Run Each Layer
+The `/health` endpoint checks that the API process is alive; runtime smoke checks exercise the analytics endpoints and their data dependencies. Never expose the local credentials/services directly to the public internet.
 
-```bash
-# Not yet verified end to end; flink-job and ge-check are known to fail (see Project Status).
-make seed                 # Create operational sample data
-make generate             # Continuously simulate orders, payments, shipments, inventory, clicks
-make register-connector   # Register Debezium PostgreSQL connector
-make topics               # Create/validate CDC topics
-make flink-job            # Submit streaming job
-make dbt-run              # Build dimensional and mart models
-make dbt-test             # Run dbt tests
-make ge-check             # Run Great Expectations critical checks
-make dagster              # Start Dagster UI
-make superset             # Start Superset
-make smoke                # Run static repo smoke checks
-```
-
-## Query With Trino
-
-```sql
-SELECT order_date, gross_revenue
-FROM iceberg.gold.mart_daily_revenue
-ORDER BY order_date DESC
-LIMIT 14;
-```
-
-More examples live in [infra/trino/examples.sql](infra/trino/examples.sql). Mart columns are documented in [dbt/models/marts/schema.yml](dbt/models/marts/schema.yml).
-
-## Validate The Pipeline
-
-Run the static checks first:
+## Validation
 
 ```bash
+python -m venv .venv
+# Activate .venv using your shell, then:
+python -m pip install -e '.[dev,quality]'
 python -m pytest
-python -m ruff check
+python -m ruff check .
+python scripts/render_ingestion.py --check
 python scripts/smoke_test.py --static
-docker compose config
+docker compose --profile core --profile streaming --profile lakehouse config -q
+docker compose -f docker-compose.yml -f docker-compose.full.yml --profile full config -q
 ```
 
-Not implemented yet: runtime validation (Postgres row counts, Debezium connector state, Kafka topics, Iceberg namespaces, dbt tests, Great Expectations checkpoints, API health). `scripts/smoke_test.py` currently only supports `--static`.
+The SQL regression tests use SQLite fixtures to catch aggregation bugs. Quality tests execute real GX Checkpoints against SQLite, including negative, duplicate, invalid-status, and empty inputs. Neither replaces the full pipeline test.
 
-## Dashboard Pages
+Verified locally on December 2, 2026: 19 Python tests; 24 dbt models and 37 data tests on Trino; nine source freshness checks; GX validation of all three critical datasets; CDC create/update/refund/delete probes; API/source revenue reconciliation; Dagster definition loading; and a complete bootstrap rerun that reused one active writer. Tests ran against Docker Engine in Ubuntu/WSL. BI and metadata add-ons were not included in this validation.
 
-Planned. `superset/dashboards/openlake_commerce_dashboard.yaml` lists the intended pages, but it is not a Superset export and cannot be imported; no charts have been built yet:
+The live bootstrap verifies all ten source/silver row counts and unique IDs, Debezium task states, one running Flink job with completed checkpoints, bronze ingestion, CDC insert/update/delete, dbt tests/freshness, quality results, and API revenue reconciliation. Stop any continuously running generator before using the snapshot/revenue checks: they compare independently committed snapshots and expect a quiet source.
 
-- Executive revenue overview
-- Realtime order monitoring
-- Payment health
-- Campaign performance
-- Customer 360
-- Inventory risk
-- Data quality monitoring
+In GitHub Actions, `ci` runs unit/quality tests, lint, contract drift checks, and Compose validation. Run **Full pipeline integration** manually in Actions to build and test the entire stack twice, capturing Compose logs, dbt artifacts, and the GX report. Source freshness warns after 24 hours without a CDC event. Idle local reference tables have no hard freshness deadline; liveness is verified separately through task health, checkpoints, and mutation probes. Set explicit `error_after` thresholds when adopting a continuous workload and a business freshness SLA.
 
-## Legacy Stack Comparison
+When changing the Postgres source schema, regenerate the reviewable Flink DDL:
 
-Design intent; see [Project Status](#project-status) for what is actually working.
+```bash
+python scripts/render_ingestion.py
+```
 
-| Legacy Pattern | OpenLake Pattern |
-| --- | --- |
-| Batch CSV drops | Debezium CDC with durable Kafka topics |
-| ZooKeeper Kafka | Kafka KRaft |
-| Hive tables | Iceberg tables with schema evolution and time travel |
-| HDFS-only storage | S3-compatible MinIO |
-| Airflow task DAG focus | Dagster asset graph |
-| Stored procedures/manual SQL | dbt documented transformations and tests |
-| Manual data checks | Great Expectations checkpoints |
-| No lineage | OpenLineage and DataHub metadata |
-| BI-only output | BI plus FastAPI analytics serving |
+Flink owns Iceberg table creation so identifier fields and upsert properties stay consistent. Do not pre-create legacy versions of the tables with the old Trino SQL. `scripts/create_iceberg_tables.sql` now creates namespaces only. An existing pre-upgrade local stack requires a deliberate migration or a fresh development stack; the bootstrap does not delete existing data.
+
+## Dagster and optional services
+
+After bootstrap:
+
+```bash
+docker compose --profile quality up -d --build dagster
+```
+
+Its asset job verifies ingestion before building/testing dbt and running GX. The hourly schedule is defined but stopped by default; enable it in Dagster only when wanted. Cluster provisioning and Flink submission are handled by bootstrap, so the Dagster container does not need a Docker socket or CLI.
+
+Superset (`bi`) and DataHub (`catalog` in `docker-compose.full.yml`) are separate, unfinished integrations. They are not prerequisites for the working pipeline command. See the corresponding READMEs/recipes for current limitations.
 
 ## Troubleshooting
 
-- If Kafka clients cannot connect from the host, use `localhost:29092`; containers use `kafka:9092`.
-- If Debezium has no events, confirm Postgres started with `wal_level=logical` and the connector is registered.
-- If Trino cannot see Iceberg tables, start `lakehouse` profile and run `scripts/create_iceberg_tables.sql`.
-- If the full profile is slow, start `core`, `streaming`, `lakehouse`, `quality`, `catalog`, and `bi` separately.
+- Inspect `docker compose logs --tail=100 <service>` and the Flink job's exception/checkpoint tabs.
+- A connector with zero tasks or any failed task is a smoke-test failure. Confirm the pre-created publication and `REPLICA IDENTITY FULL` on source tables.
+- Containers use `kafka:9092`; host tools use `localhost:29092`.
+- Polaris API health is on port **8182**. Catalog creation requires an OAuth token and the correct `Polaris-Realm` header.
+- For JSONB writes, use the packaged writer, which adapts event properties with Psycopg `Jsonb`.
+- A failed dbt freshness check can indicate an idle source rather than a stopped connector; inspect event times and task health before resetting anything.
 
-## Future Improvements
+## Architecture
 
-- Add production Helm charts.
-- Add Prometheus/Grafana operational monitoring.
-- Add an Iceberg compaction job.
-- Add a schema registry and Avro/Protobuf contracts.
-- Add contract testing between API responses and dbt marts.
+```mermaid
+flowchart LR
+    PG[Postgres] --> DZ[Debezium]
+    DZ --> K[Kafka]
+    K --> F[Flink statement set]
+    F --> B[Bronze CDC]
+    F --> S[Silver current state]
+    F --> R[Realtime gold]
+    M[MinIO + Polaris] --- B
+    M --- S
+    M --- R
+    S --> T[Trino + dbt]
+    T --> G[Gold marts]
+    G --> API[FastAPI]
+    R --> API
+    D[Dagster] -. refreshes .-> T
+    G --> Q[Great Expectations]
+```
+
+MIT license. Future work includes importable dashboards, metadata/lineage transport, bounded streaming state, retention-aware recovery, compaction, monitoring, and deployment hardening.

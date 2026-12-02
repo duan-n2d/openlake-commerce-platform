@@ -187,12 +187,12 @@ WITH new_order AS (
     ON CONFLICT (order_id) DO NOTHING
     RETURNING order_id
 )
-INSERT INTO commerce.order_items (order_id, product_id, quantity, unit_price, discount_amount, line_total)
+INSERT INTO commerce.order_items (item_id, order_id, product_id, quantity, unit_price, discount_amount, line_total)
 VALUES
-    ('40000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 1, 129.00, 0.00, 129.00),
-    ('40000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 1, 42.50, 0.00, 42.50),
-    ('40000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000003', 1, 58.00, 0.00, 58.00),
-    ('40000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000005', 1, 39.99, 0.00, 39.99)
+    ('41000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 1, 129.00, 0.00, 129.00),
+    ('41000000-0000-0000-0000-000000000002', '40000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 1, 42.50, 0.00, 42.50),
+    ('41000000-0000-0000-0000-000000000003', '40000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000003', 1, 58.00, 0.00, 58.00),
+    ('41000000-0000-0000-0000-000000000004', '40000000-0000-0000-0000-000000000003', '20000000-0000-0000-0000-000000000005', 1, 39.99, 0.00, 39.99)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO commerce.payments (payment_id, order_id, payment_method, payment_status, amount, processed_at)
@@ -233,3 +233,13 @@ ALTER TABLE commerce.support_tickets REPLICA IDENTITY FULL;
 GRANT USAGE ON SCHEMA commerce TO debezium;
 GRANT SELECT ON ALL TABLES IN SCHEMA commerce TO debezium;
 ALTER DEFAULT PRIVILEGES IN SCHEMA commerce GRANT SELECT ON TABLES TO debezium;
+
+-- The replication user does not own the application tables, so the source owner
+-- provisions its publication instead of asking Debezium to create one.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'openlake_publication') THEN
+        CREATE PUBLICATION openlake_publication FOR ALL TABLES;
+    END IF;
+END
+$$;

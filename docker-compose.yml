@@ -1,10 +1,31 @@
 name: openlake-commerce-platform
 
 x-python-service: &python-service
+  image: openlake/python:local
   build:
     context: .
     dockerfile: infra/python.Dockerfile
-  env_file: .env
+  env_file:
+    - path: .env
+      required: false
+  environment: &python-env
+    POSTGRES_HOST: postgres
+    POSTGRES_DB: ${POSTGRES_DB:-commerce}
+    POSTGRES_USER: ${POSTGRES_USER:-commerce_app}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-commerce_app}
+    DEBEZIUM_CONNECT_URL: http://debezium:8083
+    TRINO_HOST: trino
+    TRINO_PORT: 8080
+    TRINO_CATALOG: iceberg
+    TRINO_SCHEMA: gold
+    POLARIS_MANAGEMENT_URI: http://polaris:8181/api/management
+    POLARIS_URI: http://polaris:8181/api/catalog
+    POLARIS_CLIENT_ID: ${POLARIS_CLIENT_ID:-root}
+    POLARIS_CLIENT_SECRET: ${POLARIS_CLIENT_SECRET:-s3cr3t}
+    POLARIS_REALM: ${POLARIS_REALM:-POLARIS}
+    MINIO_ENDPOINT: http://minio:9000
+    MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+    MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
   volumes:
     - ./:/app
   working_dir: /app
@@ -14,7 +35,7 @@ x-python-service: &python-service
 services:
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:16.4}
-    profiles: ["core", "full"]
+    profiles: ["core", "streaming", "full"]
     command:
       - "postgres"
       - "-c"
@@ -65,6 +86,10 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 3
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    working_dir: /opt/openlake
+    volumes:
+      - ./scripts/create_kafka_topics.sh:/opt/openlake/scripts/create_kafka_topics.sh:ro
+      - ./infra/kafka:/opt/openlake/infra/kafka:ro
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1"]
       interval: 10s
@@ -74,7 +99,7 @@ services:
       - openlake
 
   debezium:
-    image: ${DEBEZIUM_IMAGE:-debezium/connect:3.1.0.Final}
+    image: ${DEBEZIUM_IMAGE:-quay.io/debezium/connect:3.1.0.Final}
     profiles: ["core", "streaming", "full"]
     depends_on:
       kafka:
@@ -89,6 +114,9 @@ services:
       CONFIG_STORAGE_TOPIC: openlake_connect_configs
       OFFSET_STORAGE_TOPIC: openlake_connect_offsets
       STATUS_STORAGE_TOPIC: openlake_connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
       KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       CONNECT_KEY_CONVERTER_SCHEMAS_ENABLE: "false"
@@ -103,7 +131,10 @@ services:
       - openlake
 
   minio:
-    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    image: ${MINIO_IMAGE:-openlake/minio:2025-04-22-local}
+    build:
+      context: .
+      dockerfile: infra/minio/Dockerfile
     profiles: ["lakehouse", "full"]
     command: server /data --console-address ":9001"
     environment:
@@ -123,20 +154,12 @@ services:
       - openlake
 
   minio-init:
-    image: ${MINIO_MC_IMAGE:-minio/mc:RELEASE.2025-04-16T18-13-26Z}
+    <<: *python-service
     profiles: ["lakehouse", "full"]
     depends_on:
       minio:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "/scripts/init_minio.sh"]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      MINIO_BUCKET: ${MINIO_BUCKET:-openlake}
-    volumes:
-      - ./infra/minio/init_minio.sh:/scripts/init_minio.sh:ro
-    networks:
-      - openlake
+    command: ["python", "scripts/init_minio.py"]
 
   polaris:
     image: ${POLARIS_IMAGE:-apache/polaris:1.5.0}
@@ -145,33 +168,81 @@ services:
       - "8181:8181"
       - "8182:8182"
     environment:
-      POLARIS_BOOTSTRAP_CREDENTIALS: ${POLARIS_REALM:-POLARIS},${POLARIS_CLIENT_ID:-root},${POLARIS_CLIENT_SECRET:-s3cr3t}
+      POLARIS_PERSISTENCE_TYPE: relational-jdbc
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://polaris-db:5432/polaris
+      QUARKUS_DATASOURCE_USERNAME: polaris
+      QUARKUS_DATASOURCE_PASSWORD: ${POLARIS_DB_PASSWORD:-polaris}
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       AWS_REGION: us-east-1
+      polaris.realm-context.realms: ${POLARIS_REALM:-POLARIS}
+      quarkus.otel.sdk.disabled: "true"
+      polaris.features."DROP_WITH_PURGE_ENABLED": "true"
     depends_on:
+      polaris-bootstrap:
+        condition: service_completed_successfully
       minio:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8181/q/health >/dev/null || curl -fsS http://localhost:8181/health >/dev/null"]
+      test: ["CMD", "curl", "--fail", "http://localhost:8182/q/health"]
       interval: 15s
       timeout: 5s
       retries: 20
     networks:
       - openlake
 
+  polaris-db:
+    image: ${POSTGRES_IMAGE:-postgres:16.4}
+    profiles: ["lakehouse", "full"]
+    environment:
+      POSTGRES_DB: polaris
+      POSTGRES_USER: polaris
+      POSTGRES_PASSWORD: ${POLARIS_DB_PASSWORD:-polaris}
+    volumes:
+      - polaris_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U polaris -d polaris"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [openlake]
+
+  polaris-bootstrap:
+    image: apache/polaris-admin-tool:1.5.0
+    profiles: ["lakehouse", "full"]
+    environment:
+      POLARIS_REALM: ${POLARIS_REALM:-POLARIS}
+      POLARIS_CLIENT_ID: ${POLARIS_CLIENT_ID:-root}
+      POLARIS_CLIENT_SECRET: ${POLARIS_CLIENT_SECRET:-s3cr3t}
+      POLARIS_PERSISTENCE_TYPE: relational-jdbc
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://polaris-db:5432/polaris
+      QUARKUS_DATASOURCE_USERNAME: polaris
+      QUARKUS_DATASOURCE_PASSWORD: ${POLARIS_DB_PASSWORD:-polaris}
+    entrypoint: ["/bin/sh", "/bootstrap/bootstrap_metastore.sh"]
+    volumes:
+      - ./infra/polaris/bootstrap_metastore.sh:/bootstrap/bootstrap_metastore.sh:ro
+    depends_on:
+      polaris-db:
+        condition: service_healthy
+    networks: [openlake]
+
   trino:
     image: ${TRINO_IMAGE:-trinodb/trino:476}
     profiles: ["lakehouse", "full"]
     ports:
       - "8080:8080"
+    environment:
+      POLARIS_CLIENT_ID: ${POLARIS_CLIENT_ID:-root}
+      POLARIS_CLIENT_SECRET: ${POLARIS_CLIENT_SECRET:-s3cr3t}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     volumes:
       - ./infra/trino/catalog:/etc/trino/catalog:ro
       - ./infra/trino/config.properties:/etc/trino/config.properties:ro
       - ./infra/trino/jvm.config:/etc/trino/jvm.config:ro
     depends_on:
-      polaris:
-        condition: service_started
+      polaris-init:
+        condition: service_completed_successfully
       minio:
         condition: service_healthy
     healthcheck:
@@ -183,38 +254,55 @@ services:
       - openlake
 
   flink-jobmanager:
-    image: ${FLINK_IMAGE:-flink:1.20.0-scala_2.12-java17}
+    image: ${FLINK_IMAGE:-openlake/flink:1.20.0-local}
+    build:
+      context: .
+      dockerfile: infra/flink/Dockerfile
     profiles: ["streaming", "full"]
     command: jobmanager
     ports:
       - "8081:8081"
     environment:
+      <<: *python-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
-        parallelism.default: 2
+        parallelism.default: 1
+        jobmanager.memory.process.size: 1600m
     volumes:
       - ./flink_jobs:/opt/flink/usrlib
-      - ./infra/flink/lib:/opt/flink/plugins/openlake
+      - flink_checkpoints:/opt/flink/checkpoints
     depends_on:
       kafka:
         condition: service_healthy
+      polaris-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8081/overview"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
     networks:
       - openlake
 
   flink-taskmanager:
-    image: ${FLINK_IMAGE:-flink:1.20.0-scala_2.12-java17}
+    image: ${FLINK_IMAGE:-openlake/flink:1.20.0-local}
+    build:
+      context: .
+      dockerfile: infra/flink/Dockerfile
     profiles: ["streaming", "full"]
     command: taskmanager
     environment:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-jobmanager
         taskmanager.numberOfTaskSlots: 4
-        parallelism.default: 2
+        parallelism.default: 1
+        taskmanager.memory.process.size: 2048m
     depends_on:
       - flink-jobmanager
     volumes:
       - ./flink_jobs:/opt/flink/usrlib
-      - ./infra/flink/lib:/opt/flink/plugins/openlake
+      - flink_checkpoints:/opt/flink/checkpoints
     networks:
       - openlake
 
@@ -230,15 +318,37 @@ services:
 
   dagster:
     <<: *python-service
+    image: openlake/dagster:local
+    build:
+      context: .
+      dockerfile: infra/python.Dockerfile
+      args:
+        PYTHON_EXTRAS: orchestration,quality,transform
     profiles: ["quality", "full"]
     command: ["dagster", "dev", "-h", "0.0.0.0", "-p", "3000", "-m", "dagster_project.definitions"]
     ports:
       - "3000:3000"
     environment:
+      <<: *python-env
       DAGSTER_HOME: /opt/dagster/dagster_home
     volumes:
       - ./:/app
       - dagster_home:/opt/dagster/dagster_home
+
+  runner:
+    <<: *python-service
+    profiles: ["tools"]
+    command: ["sleep", "infinity"]
+
+  polaris-init:
+    <<: *python-service
+    profiles: ["lakehouse", "full"]
+    command: ["python", "infra/polaris/bootstrap_catalog.py"]
+    depends_on:
+      polaris:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
 
   superset:
     image: ${SUPERSET_IMAGE:-apache/superset:4.1.1}
@@ -267,3 +377,5 @@ volumes:
   minio_data:
   dagster_home:
   superset_home:
+  flink_checkpoints:
+  polaris_data:
