@@ -35,9 +35,20 @@ models:
   - name: mart_daily_revenue
     description: Executive daily revenue mart.
   - name: mart_customer_360
-    description: Customer 360 mart for BI and API serving.
+    description: One row per customer, with order totals and activity aggregated independently.
+    columns:
+      - name: customer_id
+        tests: [not_null, unique]
   - name: mart_campaign_performance
-    description: Campaign attribution and conversion mart.
+    description: Campaign revenue and the fraction of distinct sessions containing a purchase.
+    columns:
+      - name: campaign_id
+        tests: [not_null, unique]
+      - name: conversion_rate
+        description: Purchasing sessions divided by all sessions; null when there are no sessions.
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: "between 0 and 1"
   - name: mart_inventory_risk
     description: Inventory reorder and stockout risk mart.
 

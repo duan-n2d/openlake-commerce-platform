@@ -16,6 +16,16 @@ The repository has never been run end to end. Docker was not available on the ma
 - **FastAPI analytics API** (`src/api/`). Tests run it against an in-memory fake repository; the real repository queries Trino.
 - **Unit tests** (`python -m pytest`), **ruff**, a static smoke test (`scripts/smoke_test.py --static`), and `docker compose config` validation, all run in GitHub Actions CI.
 
+### Review updates (December 2026)
+
+- Customer 360 aggregates orders and activity separately so clickstream events cannot multiply lifetime revenue.
+- Campaign conversion rate measures the share of distinct sessions containing a purchase; repeated purchases in one session count as one conversion.
+- The Postgres writer adapts clickstream properties with Psycopg `Jsonb` without changing the generated events.
+- The API shares a repository across requests so the configured TTL cache is effective, synchronizes cache access, and explicitly closes Trino cursors and connections on success or failure.
+- Regression tests exercise the portable mart SQL with SQLite fixtures, Psycopg JSONB adaptation, and API cache/resource behavior. These checks do not validate Trino SQL compatibility or a live CDC pipeline.
+
+The next priorities remain completing and validating the silver ingestion layer, provisioning a runnable Flink image and connectors, migrating the quality runner to Great Expectations 1.x, and adding runtime smoke checks. The full stack remains unverified.
+
 ### Not working / work in progress
 
 - **Silver layer is incomplete.** `dbt/models/sources/sources.yml` declares 9 silver tables (customers, products, campaigns, orders, order_items, payments, shipments, inventory, clickstream_events), but `scripts/create_iceberg_tables.sql` and the Flink SQL only create `silver.orders`, `silver.payments`, and `silver.inventory`. Six of the nine staging models (and the marts built on them) therefore have no source table to read from.

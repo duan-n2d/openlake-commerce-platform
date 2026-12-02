@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from contextlib import closing
+from threading import RLock
 from typing import Any
 
 import trino
@@ -14,6 +16,7 @@ _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 class AnalyticsRepository:
     def __init__(self, settings: PlatformSettings | None = None) -> None:
         self.settings = settings or PlatformSettings()
+        self._cache_lock = RLock()
         self._cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(
             maxsize=128, ttl=self.settings.api_cache_ttl_seconds
         )
@@ -27,10 +30,9 @@ class AnalyticsRepository:
             schema=self.settings.trino_schema,
         )
 
-    @cachedmethod(lambda self: self._cache)
+    @cachedmethod(lambda self: self._cache, lock=lambda self: self._cache_lock)
     def query(self, sql: str) -> list[dict[str, Any]]:
-        with self._connection() as conn:
-            cur = conn.cursor()
+        with closing(self._connection()) as conn, closing(conn.cursor()) as cur:
             cur.execute(sql)
             columns = [column[0] for column in cur.description]
             return [dict(zip(columns, row, strict=True)) for row in cur.fetchall()]

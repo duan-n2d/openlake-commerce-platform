@@ -2,7 +2,7 @@ with sessions as (
     select
         campaign_id,
         count(distinct session_id) as sessions,
-        sum(case when event_type = 'purchase' then 1 else 0 end) as conversions
+        count(distinct case when event_type = 'purchase' then session_id end) as conversions
     from {{ ref('fact_clickstream') }}
     where campaign_id is not null
     group by campaign_id

@@ -9,6 +9,7 @@ from typing import Any
 import psycopg
 import structlog
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from tenacity import retry, stop_after_attempt, wait_fixed
 
 from common.settings import PlatformSettings
@@ -119,7 +120,10 @@ class CommerceWriter:
                 VALUES
                     (%(event_id)s, %(session_id)s, %(customer_id)s, %(campaign_id)s, %(product_id)s, %(event_type)s, %(page_url)s, %(user_agent)s, %(event_properties)s, %(occurred_at)s)
                 """,
-                generated.clickstream_events,
+                [
+                    {**event, "event_properties": Jsonb(event["event_properties"])}
+                    for event in generated.clickstream_events
+                ],
             )
             for update in generated.inventory_updates:
                 cur.execute(
