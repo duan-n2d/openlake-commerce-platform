@@ -1,0 +1,10 @@
+{
+  "gross_minor": 40000,
+  "refunds_v1_minor": 6000,
+  "refunds_v2_minor": 5000,
+  "r1_v1_net_minor": 34000,
+  "r2_v2_net_minor": 35000,
+  "missing_f1_candidate_minor": 37000,
+  "order_ids": ["O1", "O2", "O3", "O4", "O5"],
+  "refund_ids": ["F1", "F2", "F3", "F4", "F5"]
+}

@@ -8,6 +8,7 @@ openlake_pg.public.payments
 openlake_pg.public.shipments
 openlake_pg.public.clickstream_events
 openlake_pg.public.support_tickets
+openlake_pg.public.release_guard_refunds
 openlake_pg.transaction
 openlake_heartbeat.openlake_pg
 openlake.alerts.failed_payments

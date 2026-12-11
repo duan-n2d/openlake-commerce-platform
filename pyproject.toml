@@ -46,9 +46,15 @@ transform = [
   "dbt-core>=1.8,<2",
   "dbt-trino>=1.8,<2"
 ]
+release-guard = [
+  "mcp>=2,<3"
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+api = ["*.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

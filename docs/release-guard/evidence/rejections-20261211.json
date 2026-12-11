@@ -1,0 +1,32 @@
+{
+  "environment": "REAL_STACK_CORE",
+  "revision": "d5f76191452f385d27c5101b0bc647e1e75dd0b1 plus uncommitted Release Guard diff",
+  "compose_project": "openlake_release_guard_20261211",
+  "active_before": {
+    "release_id": "8e589444345a5a4c8ee1fb52fa51d0b5ebd8d9d2ed6b7be75652138f28b06105",
+    "formula_version": "v1",
+    "net_revenue_minor": 34000,
+    "generation": 1
+  },
+  "simulated_candidate_inputs_only": true,
+  "attempts": [
+    {"request_id": "rg-missing-f1", "status": "REJECTED", "failed_checks": ["refunds_key_parity", "exact_totals", "golden_net"], "candidate_net_minor": 37000, "exit_code": 0},
+    {"request_id": "rg-conflicting-duplicate", "status": "REJECTED", "failed_checks": ["candidate_refunds_contract"], "exit_code": 0},
+    {"request_id": "rg-bad-schema", "status": "REJECTED", "failed_checks": ["candidate_refunds_contract", "refunds_key_parity", "exact_totals", "golden_net"], "exit_code": 0},
+    {"request_id": "rg-equal-total-different-ids", "status": "REJECTED", "failed_checks": ["refunds_key_parity"], "exit_code": 0}
+  ],
+  "database_after": {
+    "manifest_count": 1,
+    "serving_row_count": 1,
+    "rejected_report_count": 4,
+    "active_release_id": "8e589444345a5a4c8ee1fb52fa51d0b5ebd8d9d2ed6b7be75652138f28b06105",
+    "generation": 1
+  },
+  "api_after": {
+    "state": "fallback",
+    "release_id": "8e589444345a5a4c8ee1fb52fa51d0b5ebd8d9d2ed6b7be75652138f28b06105",
+    "formula_version": "v1",
+    "net_revenue_minor": 34000,
+    "generation": 1
+  }
+}

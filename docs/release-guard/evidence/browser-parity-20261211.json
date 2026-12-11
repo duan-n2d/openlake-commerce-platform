@@ -1,0 +1,42 @@
+{
+  "environment": "REAL_STACK_CORE + Chrome Guest browser + MCP stdio",
+  "project": "openlake_rg_demo_retry_20261211",
+  "revision": "d5f76191452f385d27c5101b0bc647e1e75dd0b1 plus uncommitted Release Guard diff",
+  "input": {"date": "2026-12-11", "currency": "USD"},
+  "browser_url": "http://localhost:8000/analytics/release-guard/card",
+  "browser_interaction": "CUA Chrome Guest: open URL; inspect accessibility tree and screenshot; click Refresh after rejected attempt",
+  "api_command": "wsl.exe -d Ubuntu -u root -- curl -sS -G --data-urlencode date=2026-12-11 --data-urlencode currency=USD http://localhost:8000/analytics/release-guard/net-revenue",
+  "mcp_command": "COMPOSE_PROJECT_NAME=openlake_rg_demo_retry_20261211 docker compose exec -T api python scripts/release_guard_mcp_client.py",
+  "checkpoints": [
+    {
+      "state": "rollback",
+      "generation": 3,
+      "release_id": "61b00e81bd07cbfe0ce20d15f657501db223a49a889792bd8e9b861438473d29",
+      "formula_version": "v1",
+      "as_of": "2026-12-11T06:09:46.374141Z",
+      "net_revenue_minor": 34000,
+      "browser_amount": "$340.00",
+      "browser_banner": "Previously published release restored",
+      "api_exit_code": 0,
+      "mcp_exit_code": 0,
+      "browser_observed": true,
+      "equal": true
+    },
+    {
+      "state": "fallback",
+      "generation": 3,
+      "release_id": "61b00e81bd07cbfe0ce20d15f657501db223a49a889792bd8e9b861438473d29",
+      "formula_version": "v1",
+      "as_of": "2026-12-11T06:09:46.374141Z",
+      "net_revenue_minor": 34000,
+      "browser_amount": "$340.00",
+      "browser_banner": "Latest candidate rejected; serving last known good",
+      "api_exit_code": 0,
+      "mcp_exit_code": 0,
+      "browser_observed": true,
+      "equal": true,
+      "rejected_attempt_request_id": "demo-browser-fallback"
+    }
+  ],
+  "browser_screenshots": "Captured in Codex CUA conversation output; no local screenshot file was written"
+}

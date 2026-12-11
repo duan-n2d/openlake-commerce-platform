@@ -17,7 +17,7 @@ Superset provisions seven dashboards with fifteen charts over live Trino data. D
 
 ## Run the pipeline
 
-Requirements: Docker Engine/Desktop with Compose, Python 3.11+, roughly 16 GB available RAM, and disk space for the images/build cache. The first build downloads Python dependencies and compiles MinIO from its pinned source release.
+Requirements: Docker Engine/Desktop with Compose, Python 3.11+, and disk space for the images/build cache. The core stack completed a local bootstrap with 7.7 GiB RAM on December 11, 2026; this is one observed run, not a guaranteed minimum. Allow at least 16 GB for the complete stack with Superset, DataHub, and OpenLineage. The first build downloads Python dependencies and compiles MinIO from its pinned source release.
 
 From the repository root:
 
@@ -43,6 +43,24 @@ python scripts/pipeline.py bootstrap --skip-build
 ```
 
 This reuses a running writer. If Flink has failed, inspect its logs before resubmitting. Keep the Kafka log and catalog volumes together: restarting a job without a savepoint reconstructs current state by replaying retained Kafka records. The local configuration retains topics for seven days; recovery after those records expire requires a new source snapshot. Checkpoints are stored in a shared local volume; this is not an HA cluster.
+
+## Release Guard local slice
+
+Release Guard serves one approved net revenue value for a UTC day and currency. A separate synthetic refund source follows Postgres → Debezium → Kafka → a dedicated Flink job → Iceberg. The validator compares the same ten fixture business keys against a frozen Postgres reference and pinned order/refund Iceberg snapshots. Only a passing candidate becomes an immutable Postgres release; the read API, HTML card and local MCP tool use the current release pointer. Rollback selects an earlier published release without changing its original `as_of`.
+
+The fixture is USD on 2026-12-11: five settled orders total 400.00, four completed refunds total 50.00, and one pending refund is 10.00. Formula v1 includes the pending refund and yields 340.00; v2 excludes it and yields 350.00. A candidate missing F1 would yield 370.00 and must be rejected. Amounts are checked in integer minor units.
+
+From a shell with Docker access and a free set of local stack ports, run the one-command synthetic demo against a **new** project name:
+
+```bash
+python3 scripts/release_guard_demo.py --project openlake_rg_demo_example --report docs/release-guard/evidence/demo-example.json
+```
+
+The command refuses an existing project, runs core bootstrap without add-ons, applies migrations, seeds only the ten fixture rows, probes pinned snapshots, rejects the missing-refund candidate, replays the ten rows twice, publishes v2, rolls back to v1, compares a real MCP stdio call with the API, and runs the original runtime smoke. It does not remove containers or volumes. See [the runbook](docs/release-guard/RUNBOOK.md) and [the execution tracker](docs/release-guard/OPENLAKE_RELEASE_GUARD_TRACKER.md) for exact results and limits. The live card is at `http://localhost:8000/analytics/release-guard/card`.
+
+For a second fresh project after images have already been built locally, add `--skip-build`; the project name must still be new. A fresh core-only run on December 11, 2026 passed 17 subprocess steps and the original runtime smoke after a dbt refresh following synthetic source writes. Its report is `docs/release-guard/evidence/demo-clean-retry-20261211.json`. The measured durations in that run were 7.088 s for rejection detection, 43.026 s for two replays through publish, and 5.388 s for rollback through API serving; these are observations, not SLAs.
+
+The pinned proof covers the fixture keys at a quiet local source. It is not a global multi-table snapshot or a production availability guarantee. The local stack has no HA, and the demo does not provide a production freshness SLA or exactly-once guarantee.
 
 ## Individual operations
 

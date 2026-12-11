@@ -1,0 +1,442 @@
+{
+  "project": "openlake_rg_demo_20261211",
+  "started_at": "2026-12-11T05:22:27.753706+00:00",
+  "steps": [
+    {
+      "name": "fresh-project guard",
+      "command": [
+        "docker",
+        "ps",
+        "-aq",
+        "--filter",
+        "label=com.docker.compose.project=openlake_rg_demo_20261211"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.735
+    },
+    {
+      "name": "core bootstrap",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/pipeline.py",
+        "bootstrap",
+        "--generate-orders",
+        "3"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 1204.178
+    },
+    {
+      "name": "release migrations",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_migrate.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 8.64
+    },
+    {
+      "name": "refund Flink job",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "flink-jobmanager",
+        "flink",
+        "run",
+        "-d",
+        "-py",
+        "/opt/flink/usrlib/jobs/release_guard_refunds_job.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 39.443
+    },
+    {
+      "name": "seed synthetic fixture",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_seed.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 11.203
+    },
+    {
+      "name": "pin source and Iceberg boundary",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_probe.py",
+        "--source-txid",
+        "790",
+        "--timeout",
+        "180"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 17.651
+    },
+    {
+      "name": "publish v1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "publish",
+        "--evidence",
+        "docs/release-guard/evidence/openlake_rg_demo_20261211-boundary.json",
+        "--formula",
+        "v1",
+        "--request-id",
+        "demo-v1",
+        "--expected-generation",
+        "0"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 12.684
+    },
+    {
+      "name": "reject missing F1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "attempt",
+        "--evidence",
+        "docs/release-guard/evidence/openlake_rg_demo_20261211-boundary.json",
+        "--formula",
+        "v2",
+        "--request-id",
+        "demo-missing-f1",
+        "--simulate",
+        "missing_f1"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 9.835
+    },
+    {
+      "name": "replay 1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_replay.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 9.362
+    },
+    {
+      "name": "probe replay 1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_probe.py",
+        "--source-txid",
+        "795",
+        "--after-evidence",
+        "docs/release-guard/evidence/openlake_rg_demo_20261211-boundary.json",
+        "--timeout",
+        "180"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 16.248
+    },
+    {
+      "name": "replay 2",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_replay.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 8.412
+    },
+    {
+      "name": "probe replay 2",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_probe.py",
+        "--source-txid",
+        "796",
+        "--after-evidence",
+        "docs/release-guard/evidence/openlake_rg_demo_20261211-replay-1.json",
+        "--timeout",
+        "180"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 18.503
+    },
+    {
+      "name": "publish v2",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "publish",
+        "--evidence",
+        "docs/release-guard/evidence/openlake_rg_demo_20261211-replay-2.json",
+        "--formula",
+        "v2",
+        "--request-id",
+        "demo-v2",
+        "--expected-generation",
+        "1"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 11.187
+    },
+    {
+      "name": "rollback v1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "rollback",
+        "--target-release-id",
+        "1e4e6f4d787dbe9057f74fe5e80f606e0135b7806f1b7200dc84f70d6ed2c656",
+        "--request-id",
+        "demo-rollback",
+        "--expected-generation",
+        "2"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 10.345
+    },
+    {
+      "name": "MCP stdio parity",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_mcp_client.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 15.585
+    },
+    {
+      "name": "original runtime smoke",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "run",
+        "--rm",
+        "--no-deps",
+        "runner",
+        "python",
+        "scripts/smoke_test.py",
+        "--runtime",
+        "--cdc"
+      ],
+      "exit_code": 1,
+      "duration_seconds": 236.007
+    }
+  ],
+  "checks": [
+    {
+      "name": "v1 served",
+      "expected": {
+        "state": "current",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "1e4e6f4d787dbe9057f74fe5e80f606e0135b7806f1b7200dc84f70d6ed2c656"
+      },
+      "observed": {
+        "state": "current",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "1e4e6f4d787dbe9057f74fe5e80f606e0135b7806f1b7200dc84f70d6ed2c656"
+      },
+      "passed": true
+    },
+    {
+      "name": "fallback served",
+      "expected": {
+        "state": "fallback",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "1e4e6f4d787dbe9057f74fe5e80f606e0135b7806f1b7200dc84f70d6ed2c656"
+      },
+      "observed": {
+        "state": "fallback",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "1e4e6f4d787dbe9057f74fe5e80f606e0135b7806f1b7200dc84f70d6ed2c656"
+      },
+      "passed": true
+    },
+    {
+      "name": "v2 served",
+      "expected": {
+        "state": "current",
+        "net_revenue_minor": 35000,
+        "generation": 2,
+        "release_id": "df961570161ffed595acda268a999589559563199f5fcae61d3a486bf7035ffd"
+      },
+      "observed": {
+        "state": "current",
+        "net_revenue_minor": 35000,
+        "generation": 2,
+        "release_id": "df961570161ffed595acda268a999589559563199f5fcae61d3a486bf7035ffd"
+      },
+      "passed": true
+    },
+    {
+      "name": "rollback served",
+      "expected": {
+        "state": "rollback",
+        "net_revenue_minor": 34000,
+        "generation": 3,
+        "release_id": "1e4e6f4d787dbe9057f74fe5e80f606e0135b7806f1b7200dc84f70d6ed2c656"
+      },
+      "observed": {
+        "state": "rollback",
+        "net_revenue_minor": 34000,
+        "generation": 3,
+        "release_id": "1e4e6f4d787dbe9057f74fe5e80f606e0135b7806f1b7200dc84f70d6ed2c656"
+      },
+      "passed": true
+    }
+  ],
+  "timings_seconds": {
+    "detect": 9.952,
+    "replay_to_publish": 63.877,
+    "rollback_to_serve": 10.392
+  },
+  "status": "FAIL",
+  "boundary_evidence": "docs/release-guard/evidence/openlake_rg_demo_20261211-boundary.json",
+  "error": "original runtime smoke failed with exit 1: Traceback (most recent call last):\n  File \"/app/src/common/runtime_checks.py\", line 37, in wait_for\n    check()\n  File \"/app/src/common/runtime_checks.py\", line 213, in <lambda>\n    lambda: check_api(api_url, settings, repo),\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/app/src/common/runtime_checks.py\", line 114, in check_api\n    assert sum(Decimal(str(row[\"gross_revenue\"])) for row in actual) == expected_gross\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/app/scripts/smoke_test.py\", line 71, in <module>\n    main()\n  File \"/app/scripts/smoke_test.py\", line 61, in main\n    runtime_check(\n  File \"/app/src/common/runtime_checks.py\", line 212, in runtime_check\n    wait_for(\n  File \"/app/src/common/runtime_checks.py\", line 47, in wait_for\n    raise TimeoutError(f\"{label}: {exc}\") from exc\nTimeoutError: Gold API matches lakehouse and source revenue: \n\n",
+  "finished_at": "2026-12-11T05:51:38.761995+00:00",
+  "duration_seconds": 1635.965
+}

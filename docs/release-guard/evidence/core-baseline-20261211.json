@@ -1,0 +1,28 @@
+{
+  "environment": "REAL_STACK_CORE",
+  "revision": "d5f76191452f385d27c5101b0bc647e1e75dd0b1 plus uncommitted Release Guard diff",
+  "compose_project": "openlake_release_guard_20261211",
+  "command": "COMPOSE_PROJECT_NAME=openlake_release_guard_20261211 python3 scripts/pipeline.py bootstrap --generate-orders 3",
+  "shell": "Ubuntu WSL, root, /mnt/d/Project/github_duan-n2d/openlake-commerce-platform",
+  "exit_code": 0,
+  "observed": {
+    "docker_compose_services_started": true,
+    "debezium_connector_tasks": "PASS",
+    "flink_running_job_and_completed_checkpoints": "PASS",
+    "ten_silver_snapshots_and_bronze": "PASS",
+    "cdc_insert_update_delete_and_payment_refund_probe": "PASS",
+    "dbt_build": "PASS=61 WARN=0 ERROR=0 SKIP=0 NO-OP=1 TOTAL=62",
+    "dbt_source_freshness": "9 PASS",
+    "critical_quality": "PASS",
+    "gold_api_vs_lakehouse_and_source_revenue": "PASS"
+  },
+  "generated_quality_report": "great_expectations/uncommitted/critical.json",
+  "post_run_observation": {
+    "all_long_running_services_exited_255_at_utc": "2026-12-11T04:43:57Z",
+    "postgres_oom_killed": false,
+    "trino_oom_killed": false,
+    "docker_daemon_restarted_after_run": true,
+    "cause_of_daemon_restart": "unconfirmed; not part of the successful bootstrap command"
+  },
+  "release_guard_proof": false
+}

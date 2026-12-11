@@ -1,0 +1,23 @@
+{
+  "environment": "REAL_STACK_CORE_API",
+  "revision": "d5f76191452f385d27c5101b0bc647e1e75dd0b1 plus uncommitted Release Guard diff",
+  "compose_project": "openlake_release_guard_20261211",
+  "migration_command": "COMPOSE_PROJECT_NAME=openlake_release_guard_20261211 docker compose exec -T api python scripts/release_guard_migrate.py",
+  "migration_exit_code": 0,
+  "migration_output": "Release Guard migration 001 applied",
+  "request_command": "curl -sS -i -G --data-urlencode date=2026-12-11 --data-urlencode currency=USD http://localhost:8000/analytics/release-guard/net-revenue",
+  "request_exit_code": 0,
+  "http_status": 200,
+  "response": {
+    "state": "no_release",
+    "reason": "No validated release has been published",
+    "release_id": null,
+    "formula_version": null,
+    "as_of": null,
+    "date": "2026-12-11",
+    "currency": "USD",
+    "net_revenue_minor": null,
+    "generation": 0
+  },
+  "release_guard_ac03_complete": false
+}

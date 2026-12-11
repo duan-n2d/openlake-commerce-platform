@@ -1,0 +1,11 @@
+{
+  "project": "openlake_rg_failure_probe",
+  "started_at": "2026-12-11T05:21:54.432308+00:00",
+  "steps": [],
+  "checks": [],
+  "timings_seconds": {},
+  "status": "FAIL",
+  "error": "intentional failure probe",
+  "finished_at": "2026-12-11T05:21:54.433001+00:00",
+  "duration_seconds": 0.0
+}

@@ -1,0 +1,18 @@
+{
+  "report_date": "2026-12-11",
+  "currency": "USD",
+  "orders": [
+    {"id": "O1", "status": "settled", "amount_minor": 10000, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "O2", "status": "settled", "amount_minor": 8000, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "O3", "status": "settled", "amount_minor": 12000, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "O4", "status": "settled", "amount_minor": 6000, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "O5", "status": "settled", "amount_minor": 4000, "event_date": "2026-12-11", "currency": "USD"}
+  ],
+  "refunds": [
+    {"id": "F1", "order_id": "O1", "status": "completed", "amount_minor": 2000, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "F2", "order_id": "O2", "status": "completed", "amount_minor": 1000, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "F3", "order_id": "O3", "status": "completed", "amount_minor": 1500, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "F4", "order_id": "O4", "status": "completed", "amount_minor": 500, "event_date": "2026-12-11", "currency": "USD"},
+    {"id": "F5", "order_id": "O5", "status": "pending", "amount_minor": 1000, "event_date": "2026-12-11", "currency": "USD"}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "v1": {
+    "grain": "UTC event date x currency",
+    "settled_order_statuses": ["paid"],
+    "refund_statuses": ["completed", "pending"],
+    "money": "integer minor units",
+    "expression": "sum(settled order totals) - sum(all refund amounts)"
+  },
+  "v2": {
+    "grain": "UTC event date x currency",
+    "settled_order_statuses": ["paid"],
+    "refund_statuses": ["completed"],
+    "money": "integer minor units",
+    "expression": "sum(settled order totals) - sum(completed refund amounts)"
+  }
+}

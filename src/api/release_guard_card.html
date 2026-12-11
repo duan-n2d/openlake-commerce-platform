@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenLake Release Guard</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; background: #eef4f7; color: #183241; margin: 0; padding: 2rem; }
+    main { max-width: 540px; margin: auto; background: white; border-radius: 14px; padding: 1.5rem; box-shadow: 0 8px 28px #18324118; }
+    h1 { font-size: 1.2rem; margin: 0 0 1rem; }
+    .amount { font-size: 2.5rem; font-weight: 750; margin: .4rem 0; }
+    .banner { padding: .75rem; border-radius: 8px; background: #fff0c2; color: #5d3c00; margin: 1rem 0; }
+    .hidden { display: none; }
+    dl { display: grid; grid-template-columns: 7rem 1fr; gap: .3rem; overflow-wrap: anywhere; }
+    dt { font-weight: 650; }
+    dd { margin: 0; }
+    label { display: inline-block; margin-right: .5rem; }
+    input { font: inherit; padding: .25rem; }
+    button { font: inherit; padding: .35rem .7rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>OpenLake · Net revenue</h1>
+  <form id="scope">
+    <label>Date <input id="date" type="date" value="2026-12-11" required></label>
+    <label>Currency <input id="currency" value="USD" maxlength="3" size="3" required></label>
+    <button type="submit">Refresh</button>
+  </form>
+  <div id="banner" class="banner hidden" role="status"></div>
+  <div id="amount" class="amount">Loading…</div>
+  <dl>
+    <dt>State</dt><dd id="state">—</dd>
+    <dt>Release ID</dt><dd id="release">—</dd>
+    <dt>Formula</dt><dd id="version">—</dd>
+    <dt>As of UTC</dt><dd id="asof">—</dd>
+  </dl>
+</main>
+<script>
+  const fields = {
+    amount: document.getElementById('amount'), state: document.getElementById('state'),
+    release: document.getElementById('release'), version: document.getElementById('version'),
+    asof: document.getElementById('asof'), banner: document.getElementById('banner')
+  };
+  async function refresh() {
+    const date = document.getElementById('date').value;
+    const currency = document.getElementById('currency').value.toUpperCase();
+    const params = new URLSearchParams({date, currency});
+    try {
+      const response = await fetch('/analytics/release-guard/net-revenue?' + params);
+      if (!response.ok) throw new Error('API HTTP ' + response.status);
+      const data = await response.json();
+      fields.amount.textContent = data.net_revenue_minor === null ? 'No data' :
+        new Intl.NumberFormat('en-US', {style: 'currency', currency}).format(data.net_revenue_minor / 100);
+      fields.state.textContent = data.state;
+      fields.release.textContent = data.release_id ?? '—';
+      fields.version.textContent = data.formula_version ?? '—';
+      fields.asof.textContent = data.as_of ?? '—';
+      fields.banner.textContent = data.reason ?? '';
+      fields.banner.classList.toggle('hidden', !data.reason);
+    } catch (error) {
+      fields.amount.textContent = 'Unavailable';
+      fields.banner.textContent = String(error);
+      fields.banner.classList.remove('hidden');
+    }
+  }
+  document.getElementById('scope').addEventListener('submit', event => { event.preventDefault(); refresh(); });
+  refresh();
+</script>
+</body>
+</html>

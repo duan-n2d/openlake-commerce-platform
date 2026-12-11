@@ -1,0 +1,15 @@
+{
+  "environment": "REAL_STACK_CORE_POSTGRES",
+  "revision": "d5f76191452f385d27c5101b0bc647e1e75dd0b1 plus uncommitted Release Guard diff",
+  "race_expected_generation": 3,
+  "race": [
+    {"request_id": "rg-race-replay1", "exit_code": 1, "error": "stale generation: expected 3, actual 4"},
+    {"request_id": "rg-race-replay2", "exit_code": 0, "release_id": "0921c3d8b654b5dd71348b2f432304f28d9523a4f6f462aae9c0c68d18de814b", "generation": 4}
+  ],
+  "rollback_again": {"request_id": "rg-rollback-r1-again", "generation": 5, "exit_code": 0},
+  "stale_after_rollback": {"request_id": "rg-stale-after-rollback", "expected_generation": 3, "actual_generation": 5, "exit_code": 1},
+  "invalid_rollback": {"request_id": "rg-invalid-rollback", "error": "rollback target was never published", "exit_code": 1},
+  "retry_rollback": {"request_id": "rg-rollback-r1-again", "retry": true, "current_generation": 5, "exit_code": 0},
+  "retry_publish": {"request_id": "rg-v2-publish", "retry": true, "current_generation": 5, "exit_code": 0},
+  "database_after": {"manifest_count": 2, "serving_row_count": 2, "audit_count": 5, "generation": 5, "active_release_id": "8e589444345a5a4c8ee1fb52fa51d0b5ebd8d9d2ed6b7be75652138f28b06105"}
+}

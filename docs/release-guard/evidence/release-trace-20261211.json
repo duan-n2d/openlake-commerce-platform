@@ -1,0 +1,16 @@
+{
+  "environment": "REAL_STACK_CORE_API",
+  "revision": "d5f76191452f385d27c5101b0bc647e1e75dd0b1 plus uncommitted Release Guard diff",
+  "compose_project": "openlake_release_guard_20261211",
+  "date": "2026-12-11",
+  "currency": "USD",
+  "ordered_checkpoints": [
+    {"step": "publish R1/v1", "request_id": "rg-v1-publish", "release_id": "8e589444345a5a4c8ee1fb52fa51d0b5ebd8d9d2ed6b7be75652138f28b06105", "generation": 1, "net_revenue_minor": 34000, "as_of": "2026-12-11T04:58:44.959271Z", "exit_code": 0},
+    {"step": "reject missing F1", "request_id": "rg-missing-f1", "candidate_net_minor": 37000, "api_state": "fallback", "served_release_id": "8e589444345a5a4c8ee1fb52fa51d0b5ebd8d9d2ed6b7be75652138f28b06105", "served_net_minor": 34000, "generation": 1, "exit_code": 0},
+    {"step": "replay 1", "source_txid": 793, "order_snapshot_id": 8499421053401529882, "refund_snapshot_id": 4548234691905324046, "keys_per_table": 5, "net_revenue_minor": 35000, "exit_code": 0, "evidence": "replay-1-20261211.json"},
+    {"step": "replay 2", "source_txid": 794, "order_snapshot_id": 814054446448766444, "refund_snapshot_id": 3367336681819226305, "keys_per_table": 5, "net_revenue_minor": 35000, "exit_code": 0, "evidence": "replay-2-20261211.json"},
+    {"step": "before R2 publish", "manifest_count": 1, "serving_row_count": 1, "generation": 1},
+    {"step": "publish R2/v2", "request_id": "rg-v2-publish", "release_id": "0921c3d8b654b5dd71348b2f432304f28d9523a4f6f462aae9c0c68d18de814b", "generation": 2, "net_revenue_minor": 35000, "as_of": "2026-12-11T05:07:35.315037Z", "exit_code": 0},
+    {"step": "rollback R1", "request_id": "rg-rollback-r1", "release_id": "8e589444345a5a4c8ee1fb52fa51d0b5ebd8d9d2ed6b7be75652138f28b06105", "generation": 3, "net_revenue_minor": 34000, "as_of": "2026-12-11T04:58:44.959271Z", "api_state": "rollback", "exit_code": 0}
+  ]
+}

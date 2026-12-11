@@ -1,0 +1,60 @@
+# Release Guard local runbook
+
+This runbook uses only synthetic rows and an isolated Compose project. The [tracker](OPENLAKE_RELEASE_GUARD_TRACKER.md) is the execution record; add each attempted command, exit code, revision, result, artifact, blocker and one next action there. Do not treat a unit fixture result as a core-stack or browser pass.
+
+## Prerequisites and start
+
+Use a shell with Docker Compose and Python 3.11+ on the same local host. Stop a different OpenLake project if it occupies ports 8000, 8080, 8081, 8083, 8181, 9000 or 9001; `docker compose stop` preserves its volumes. Choose a fresh `--project` value: the demo refuses a project with existing containers.
+
+```bash
+python3 scripts/release_guard_demo.py --project openlake_rg_demo_example --report docs/release-guard/evidence/demo-example.json
+```
+
+The command returns nonzero on a failed step or assertion. Its report contains every subprocess command, exit code, elapsed time, observed API checkpoint, and measured detect, replay-to-publish and rollback-to-serve durations. A failure probe is available without starting Docker:
+
+```bash
+python3 scripts/release_guard_demo.py --project openlake_rg_failure_probe --report docs/release-guard/evidence/demo-failure-probe.json --self-test-failure
+```
+
+That probe must exit 1 and write `status: FAIL`; it is not evidence that the real stack passed.
+
+## Diagnose a failed check
+
+Inspect the report's first nonzero step and its named stage. Check `docker compose --profile core --profile streaming --profile lakehouse ps --all` under the same `COMPOSE_PROJECT_NAME`, then `docker compose logs --tail=100 <service>` for the named failing service. Check Debezium connector task status and Flink `/jobs/overview` before retrying a probe. A probe timeout means the fixture boundary was not demonstrated; do not publish using a later mutable table or a fixture-only result.
+
+The pinned boundary JSON records source txid, frozen Postgres snapshot, UTC `as_of`, separate Iceberg order/refund snapshot IDs, fixture key lists and validation checks. A rejected candidate writes a validation report and attempt event but leaves the pointer unchanged. Keep the bounded failure simulations out of source tables and existing demo volumes. Investigate `failed_checks`, expected/actual values and discrepancy examples in the validation report. An empty input, missing key, unknown status or schema, or unavailable snapshot must fail closed.
+
+## Replay and rollback
+
+Replay uses the ten stable synthetic business keys and unchanged payloads. After each replay, run the boundary probe with `--after-evidence` pointing to the previous JSON; both order and refund snapshot IDs must advance while the ten keys and v2 result stay the same. Publish only from a passing pinned evidence file and an expected pointer generation.
+
+```bash
+docker compose exec -T api python scripts/release_guard_replay.py
+docker compose exec -T api python scripts/release_guard_probe.py --source-txid <printed-txid> --after-evidence docs/release-guard/evidence/<previous>.json --timeout 180
+docker compose exec -T api python scripts/release_guard_cli.py publish --evidence docs/release-guard/evidence/<new>.json --formula v2 --request-id <unique-id> --expected-generation <current-generation>
+```
+
+Rollback requires a retained, previously published release ID and the current generation. The command increments generation and preserves the old release's `as_of`. A stale generation or never-published candidate fails. Repeating an already applied request ID does not create another audit row.
+
+```bash
+docker compose exec -T api python scripts/release_guard_cli.py rollback --target-release-id <published-release-id> --request-id <unique-id> --expected-generation <current-generation>
+```
+
+Read `http://localhost:8000/analytics/release-guard/net-revenue?date=2026-12-11&currency=USD` and the card at `/analytics/release-guard/card`. For the local MCP stdio transport run `docker compose exec -T api python scripts/release_guard_mcp_client.py`; it calls `get_net_revenue` and compares the same API fields. Capture these at stable checkpoints, with no pointer change between calls.
+
+## Demo storyboard and capture
+
+1. Show the fixture and independent 340.00 / 350.00 / 370.00 expectations.
+2. Run the one-command demo and show the JSON report: core baseline, pinned source and Iceberg boundary, blocked F1 candidate, two fresh replay snapshots, v2 publish, rollback and original smoke.
+3. Show the card in a real browser at stable fallback and rollback checkpoints. Capture its KPI, release ID, version, `as_of` and banner next to the API and MCP output.
+4. Show the validation report and pointer audit. Explain that the old release remains immutable and that the boundary covers only fixture keys.
+
+If screen recording is unavailable, record the concrete capture blocker in the tracker. Browser proof still requires an actual browser render; API HTML or unit tests alone do not satisfy it.
+
+On December 11, 2026 the card was rendered and inspected in Chrome Guest at rollback and fallback checkpoints; the observed values are in `evidence/browser-parity-20261211.json`, with screenshots in the Codex CUA conversation. The installed Snipping Tool window exposed only still-image New/Mode/Save Snip controls and no video recording control, so no video file was captured in this run. The four-step storyboard above is the repeatable capture sequence when a recorder is available.
+
+## Limits and separate owner work
+
+The 7.7 GiB local core run is one observation, not a minimum guarantee; the README's 16 GB recommendation applies to the complete add-on stack. The isolated project uses local ports and persistent volumes but no production data or cloud deployment. There is no HA, continuous source writer, global multi-table snapshot, production freshness SLA or exactly-once claim. The post-bootstrap Docker daemon restart observed in the first baseline remains undiagnosed.
+
+Airflow issue #77672 is tracked as merged upstream but not released in the sprint spec. Updating a separate profile repository belongs to its owner and is outside this checkout.

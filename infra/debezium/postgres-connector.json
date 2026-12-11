@@ -10,7 +10,7 @@
     "database.dbname": "commerce",
     "topic.prefix": "openlake_pg",
     "schema.include.list": "commerce",
-    "table.include.list": "commerce.customers,commerce.products,commerce.inventory,commerce.marketing_campaigns,commerce.orders,commerce.order_items,commerce.payments,commerce.shipments,commerce.clickstream_events,commerce.support_tickets",
+    "table.include.list": "commerce.customers,commerce.products,commerce.inventory,commerce.marketing_campaigns,commerce.orders,commerce.order_items,commerce.payments,commerce.shipments,commerce.clickstream_events,commerce.support_tickets,commerce.release_guard_refunds",
     "publication.name": "openlake_publication",
     "publication.autocreate.mode": "disabled",
     "slot.name": "openlake_commerce_slot",
