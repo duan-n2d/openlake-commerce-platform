@@ -12,6 +12,7 @@ from release_guard_probe import query_candidate, read_reference
 
 from api.repository import AnalyticsRepository
 from common.settings import PlatformSettings
+from release_guard.provenance import frozen_reference
 from release_guard.store import digest, publish, record_rejection, rollback
 from release_guard.validate import validate
 
@@ -22,9 +23,10 @@ def candidate_inputs(evidence_path: Path, version: str) -> tuple[dict, dict, dic
     evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     fixture = json.loads((ROOT / "docs/release-guard/fixture.json").read_text(encoding="utf-8"))
     settings = PlatformSettings()
-    reference, pg_snapshot, _ = read_reference(settings, fixture)
+    live_reference, pg_snapshot, _ = read_reference(settings, fixture)
     if int(pg_snapshot.split(":")[0]) <= evidence["source_txid"]:
         raise RuntimeError("source transaction not visible in frozen reference")
+    reference, reference_hash = frozen_reference(evidence, live_reference)
     repo = AnalyticsRepository(settings.model_copy(update={"api_cache_ttl_seconds": 0}))
     candidate = query_candidate(
         repo, fixture, int(evidence["order_snapshot_id"]), int(evidence["refund_snapshot_id"])
@@ -32,6 +34,8 @@ def candidate_inputs(evidence_path: Path, version: str) -> tuple[dict, dict, dic
     lineage = {
         "source_txid": evidence["source_txid"],
         "postgres_snapshot": evidence["postgres_snapshot"],
+        "reference_hash": reference_hash,
+        "boundary_hash": evidence["boundary_hash"],
         "as_of": evidence["as_of"],
         "order_snapshot_id": evidence["order_snapshot_id"],
         "refund_snapshot_id": evidence["refund_snapshot_id"],
@@ -108,7 +112,7 @@ def main() -> None:
         request_id=args.request_id, candidate_id=candidate_id,
         report_date=date.fromisoformat(fixture["report_date"]), currency=fixture["currency"],
         formula_version=args.formula, definition_hash=digest(formulas[args.formula]),
-        source_boundary=f"txid:{lineage['source_txid']};pg_snapshot:{lineage['postgres_snapshot']}",
+        source_boundary=f"txid:{lineage['source_txid']};pg_snapshot:{lineage['postgres_snapshot']};reference_sha256:{lineage['reference_hash']};boundary_sha256:{lineage['boundary_hash']}",
         as_of=datetime.fromisoformat(lineage["as_of"]),
         order_snapshot_id=int(lineage["order_snapshot_id"]),
         refund_snapshot_id=int(lineage["refund_snapshot_id"]),

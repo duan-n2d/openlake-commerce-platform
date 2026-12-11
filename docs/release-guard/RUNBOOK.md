@@ -4,7 +4,7 @@ This runbook uses only synthetic rows and an isolated Compose project. The [trac
 
 ## Prerequisites and start
 
-Use a shell with Docker Compose and Python 3.11+ on the same local host. Stop a different OpenLake project if it occupies ports 8000, 8080, 8081, 8083, 8181, 9000 or 9001; `docker compose stop` preserves its volumes. Choose a fresh `--project` value: the demo refuses a project with existing containers.
+Use a shell with Docker Compose and Python 3.11+ on the same local host. Stop a different OpenLake project if it occupies ports 8000, 8080, 8081, 8083, 8181, 9000 or 9001; `docker compose stop` preserves its volumes. Choose a fresh `--project` value: the demo refuses a project with existing containers or volumes, including after `docker compose down` without `-v`.
 
 ```bash
 python3 scripts/release_guard_demo.py --project openlake_rg_demo_example --report docs/release-guard/evidence/demo-example.json
@@ -22,7 +22,15 @@ That probe must exit 1 and write `status: FAIL`; it is not evidence that the rea
 
 Inspect the report's first nonzero step and its named stage. Check `docker compose --profile core --profile streaming --profile lakehouse ps --all` under the same `COMPOSE_PROJECT_NAME`, then `docker compose logs --tail=100 <service>` for the named failing service. Check Debezium connector task status and Flink `/jobs/overview` before retrying a probe. A probe timeout means the fixture boundary was not demonstrated; do not publish using a later mutable table or a fixture-only result.
 
-The pinned boundary JSON records source txid, frozen Postgres snapshot, UTC `as_of`, separate Iceberg order/refund snapshot IDs, fixture key lists and validation checks. A rejected candidate writes a validation report and attempt event but leaves the pointer unchanged. Keep the bounded failure simulations out of source tables and existing demo volumes. Investigate `failed_checks`, expected/actual values and discrepancy examples in the validation report. An empty input, missing key, unknown status or schema, or unavailable snapshot must fail closed.
+The pinned boundary JSON records source txid, frozen Postgres snapshot, UTC `as_of`, the complete frozen ten-row reference, `reference_hash` and `boundary_hash`, separate Iceberg order/refund snapshot IDs, fixture key lists and validation checks. Publish validates against that frozen reference and requires the current source fixture content to still match it. An older probe artifact without these hashes fails closed and must be regenerated. A rejected candidate writes a validation report and attempt event but leaves the pointer unchanged. Keep the bounded failure simulations out of source tables and existing demo volumes. Investigate `failed_checks`, expected/actual values and discrepancy examples in the validation report. An empty input, missing key, unknown status or schema, or unavailable snapshot must fail closed.
+
+After a successful fresh demo, the optional local drift regression changes only synthetic F1 from 20.00 to 21.00, calls the actual publish CLI with pinned evidence, requires exit 1 and an unchanged pointer, then restores F1 and reads it back. Run it only against that isolated project:
+
+```bash
+COMPOSE_PROJECT_NAME=openlake_rg_hardened_20261211 docker compose exec -T api python scripts/release_guard_drift_check.py --evidence docs/release-guard/evidence/openlake_rg_hardened_20261211-replay-2.json
+```
+
+The December 11 hardened run wrote `evidence/demo-hardened-20261211.json` (21 steps, six checks, smoke pass), `evidence/source-drift-20261211.json` (publish exit 1, pointer unchanged, F1 restored) and `evidence/volume-guard-20261211.json` (0 containers, four retained volumes, pre-bootstrap refusal).
 
 ## Replay and rollback
 

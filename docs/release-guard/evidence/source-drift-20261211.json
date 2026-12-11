@@ -1,0 +1,1 @@
+{"source_row": "F1", "mutated_minor": 2100, "restored_minor": 2000, "publish_exit_code": 1, "reason": "source fixture rows changed after probe", "pointer_unchanged": true, "generation": 3}

@@ -15,6 +15,8 @@ from release_guard_seed import business_uuid
 
 from api.repository import AnalyticsRepository
 from common.settings import PlatformSettings
+from release_guard.provenance import boundary_hash, canonical_reference
+from release_guard.store import digest
 from release_guard.validate import validate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -144,8 +146,10 @@ def main() -> None:
     refund_snapshot = latest_snapshot(repo, "release_guard_refunds")
     pinned = query_candidate(repo, fixture, order_snapshot, refund_snapshot)
     report = validate(reference, pinned, "v2")
+    frozen = canonical_reference(reference)
     result = {
         "source_txid": args.source_txid, "postgres_snapshot": pg_snapshot, "as_of": as_of,
+        "reference": frozen, "reference_hash": digest(frozen),
         "order_snapshot_id": order_snapshot, "refund_snapshot_id": refund_snapshot,
         "reference_order_keys": sorted(row["id"] for row in reference["orders"]),
         "reference_refund_keys": sorted(row["id"] for row in reference["refunds"]),
@@ -153,6 +157,7 @@ def main() -> None:
         "candidate_refund_keys": sorted(row["id"] for row in pinned["refunds"]),
         "validation": report,
     }
+    result["boundary_hash"] = boundary_hash(result, frozen)
     print(json.dumps(result, default=str))
     if not report["passed"]:
         raise SystemExit(1)

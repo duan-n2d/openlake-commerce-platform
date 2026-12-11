@@ -1,0 +1,540 @@
+{
+  "project": "openlake_rg_hardened_20261211",
+  "started_at": "2026-12-11T10:08:37.246441+00:00",
+  "steps": [
+    {
+      "name": "fresh-project container guard",
+      "command": [
+        "docker",
+        "ps",
+        "-aq",
+        "--filter",
+        "label=com.docker.compose.project=openlake_rg_hardened_20261211"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.529
+    },
+    {
+      "name": "fresh-project volume label guard",
+      "command": [
+        "docker",
+        "volume",
+        "ls",
+        "-q",
+        "--filter",
+        "label=com.docker.compose.project=openlake_rg_hardened_20261211"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.473
+    },
+    {
+      "name": "fresh-project volume name guard",
+      "command": [
+        "docker",
+        "volume",
+        "ls",
+        "-q"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.642
+    },
+    {
+      "name": "core bootstrap",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/pipeline.py",
+        "bootstrap",
+        "--generate-orders",
+        "3",
+        "--skip-build"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 685.563
+    },
+    {
+      "name": "release migrations",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_migrate.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 6.442
+    },
+    {
+      "name": "refund Flink job",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "flink-jobmanager",
+        "flink",
+        "run",
+        "-d",
+        "-py",
+        "/opt/flink/usrlib/jobs/release_guard_refunds_job.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 30.62
+    },
+    {
+      "name": "seed synthetic fixture",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_seed.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 8.862
+    },
+    {
+      "name": "pin source and Iceberg boundary",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_probe.py",
+        "--source-txid",
+        "799",
+        "--timeout",
+        "180"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 10.485
+    },
+    {
+      "name": "publish v1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "publish",
+        "--evidence",
+        "docs/release-guard/evidence/openlake_rg_hardened_20261211-boundary.json",
+        "--formula",
+        "v1",
+        "--request-id",
+        "demo-v1",
+        "--expected-generation",
+        "0"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 12.269
+    },
+    {
+      "name": "v1 manifest provenance",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-tA",
+        "-U",
+        "commerce_app",
+        "-d",
+        "commerce",
+        "-c",
+        "SELECT source_boundary FROM release_guard.manifests WHERE release_id = 'a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0'"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 3.024
+    },
+    {
+      "name": "reject missing F1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "attempt",
+        "--evidence",
+        "docs/release-guard/evidence/openlake_rg_hardened_20261211-boundary.json",
+        "--formula",
+        "v2",
+        "--request-id",
+        "demo-missing-f1",
+        "--simulate",
+        "missing_f1"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 10.579
+    },
+    {
+      "name": "replay 1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_replay.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 5.884
+    },
+    {
+      "name": "probe replay 1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_probe.py",
+        "--source-txid",
+        "802",
+        "--after-evidence",
+        "docs/release-guard/evidence/openlake_rg_hardened_20261211-boundary.json",
+        "--timeout",
+        "180"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 14.546
+    },
+    {
+      "name": "replay 2",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_replay.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 4.627
+    },
+    {
+      "name": "probe replay 2",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_probe.py",
+        "--source-txid",
+        "803",
+        "--after-evidence",
+        "docs/release-guard/evidence/openlake_rg_hardened_20261211-replay-1.json",
+        "--timeout",
+        "180"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 14.675
+    },
+    {
+      "name": "publish v2",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "publish",
+        "--evidence",
+        "docs/release-guard/evidence/openlake_rg_hardened_20261211-replay-2.json",
+        "--formula",
+        "v2",
+        "--request-id",
+        "demo-v2",
+        "--expected-generation",
+        "1"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 9.238
+    },
+    {
+      "name": "v2 manifest provenance",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-tA",
+        "-U",
+        "commerce_app",
+        "-d",
+        "commerce",
+        "-c",
+        "SELECT source_boundary FROM release_guard.manifests WHERE release_id = '238fc704108ec7bf2ed212a98ba61fbe8ebd4f7e7467e7d3491025fa737eccf0'"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 2.951
+    },
+    {
+      "name": "rollback v1",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_cli.py",
+        "rollback",
+        "--target-release-id",
+        "a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0",
+        "--request-id",
+        "demo-rollback",
+        "--expected-generation",
+        "2"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 6.052
+    },
+    {
+      "name": "MCP stdio parity",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "scripts/release_guard_mcp_client.py"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 11.086
+    },
+    {
+      "name": "refresh gold marts after synthetic source writes",
+      "command": [
+        "/usr/bin/python3",
+        "scripts/pipeline.py",
+        "dbt-build"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 133.332
+    },
+    {
+      "name": "original runtime smoke",
+      "command": [
+        "docker",
+        "compose",
+        "--profile",
+        "core",
+        "--profile",
+        "streaming",
+        "--profile",
+        "lakehouse",
+        "run",
+        "--rm",
+        "--no-deps",
+        "runner",
+        "python",
+        "scripts/smoke_test.py",
+        "--runtime",
+        "--cdc"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 60.795
+    }
+  ],
+  "checks": [
+    {
+      "name": "v1 manifest provenance",
+      "expected": "txid:799;pg_snapshot:800:800:;reference_sha256:e7150f75a4fb3251a4d4dfa68d6f49bdecb089776a2d07a8ba8c05bd55747ac7;boundary_sha256:c526b1795509c666ab9617244ed411fa848afef7cdb6a5495fa800e50407101f",
+      "observed": "txid:799;pg_snapshot:800:800:;reference_sha256:e7150f75a4fb3251a4d4dfa68d6f49bdecb089776a2d07a8ba8c05bd55747ac7;boundary_sha256:c526b1795509c666ab9617244ed411fa848afef7cdb6a5495fa800e50407101f",
+      "passed": true
+    },
+    {
+      "name": "v1 served",
+      "expected": {
+        "state": "current",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0"
+      },
+      "observed": {
+        "state": "current",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0"
+      },
+      "passed": true
+    },
+    {
+      "name": "fallback served",
+      "expected": {
+        "state": "fallback",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0"
+      },
+      "observed": {
+        "state": "fallback",
+        "net_revenue_minor": 34000,
+        "generation": 1,
+        "release_id": "a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0"
+      },
+      "passed": true
+    },
+    {
+      "name": "v2 manifest provenance",
+      "expected": "txid:803;pg_snapshot:804:804:;reference_sha256:e7150f75a4fb3251a4d4dfa68d6f49bdecb089776a2d07a8ba8c05bd55747ac7;boundary_sha256:430e205b43f544ed29d96faa31dd25951a39e61c7f9a893c147fef0a8189cc2e",
+      "observed": "txid:803;pg_snapshot:804:804:;reference_sha256:e7150f75a4fb3251a4d4dfa68d6f49bdecb089776a2d07a8ba8c05bd55747ac7;boundary_sha256:430e205b43f544ed29d96faa31dd25951a39e61c7f9a893c147fef0a8189cc2e",
+      "passed": true
+    },
+    {
+      "name": "v2 served",
+      "expected": {
+        "state": "current",
+        "net_revenue_minor": 35000,
+        "generation": 2,
+        "release_id": "238fc704108ec7bf2ed212a98ba61fbe8ebd4f7e7467e7d3491025fa737eccf0"
+      },
+      "observed": {
+        "state": "current",
+        "net_revenue_minor": 35000,
+        "generation": 2,
+        "release_id": "238fc704108ec7bf2ed212a98ba61fbe8ebd4f7e7467e7d3491025fa737eccf0"
+      },
+      "passed": true
+    },
+    {
+      "name": "rollback served",
+      "expected": {
+        "state": "rollback",
+        "net_revenue_minor": 34000,
+        "generation": 3,
+        "release_id": "a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0"
+      },
+      "observed": {
+        "state": "rollback",
+        "net_revenue_minor": 34000,
+        "generation": 3,
+        "release_id": "a446b44e258b2d0990fd8f0b7945eab69cbc840ef849ce049a9f9d1ffec5c8e0"
+      },
+      "passed": true
+    }
+  ],
+  "timings_seconds": {
+    "detect": 10.636,
+    "replay_to_publish": 52.071,
+    "rollback_to_serve": 6.105
+  },
+  "status": "PASS",
+  "boundary_evidence": "docs/release-guard/evidence/openlake_rg_hardened_20261211-boundary.json",
+  "finished_at": "2026-12-11T10:26:16.262928+00:00",
+  "duration_seconds": 1033.395
+}

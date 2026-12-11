@@ -1,0 +1,48 @@
+{
+  "project": "openlake_rg_demo_20261211",
+  "started_at": "2026-12-11T10:06:36.221818+00:00",
+  "steps": [
+    {
+      "name": "fresh-project container guard",
+      "command": [
+        "docker",
+        "ps",
+        "-aq",
+        "--filter",
+        "label=com.docker.compose.project=openlake_rg_demo_20261211"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.693
+    },
+    {
+      "name": "fresh-project volume label guard",
+      "command": [
+        "docker",
+        "volume",
+        "ls",
+        "-q",
+        "--filter",
+        "label=com.docker.compose.project=openlake_rg_demo_20261211"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.467
+    },
+    {
+      "name": "fresh-project volume name guard",
+      "command": [
+        "docker",
+        "volume",
+        "ls",
+        "-q"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.492
+    }
+  ],
+  "checks": [],
+  "timings_seconds": {},
+  "status": "FAIL",
+  "error": "project openlake_rg_demo_20261211 is not fresh: 0 containers and 4 volumes remain; choose a new name",
+  "finished_at": "2026-12-11T10:06:37.873508+00:00",
+  "duration_seconds": 1.652
+}
