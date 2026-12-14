@@ -98,9 +98,10 @@ def main() -> None:
         report["checks"].append({"name": "golden_net", "passed": net == golden,
                                  "expected": golden, "actual": net})
     report["passed"] = report["passed"] and all(check["passed"] for check in report["checks"])
-    if args.action == "attempt":
-        if report["passed"]:
-            raise RuntimeError("simulated bad candidate unexpectedly passed")
+    simulated = args.action == "attempt"
+    if simulated and report["passed"]:
+        raise RuntimeError("simulated bad candidate unexpectedly passed")
+    if not report["passed"]:
         result = record_rejection(
             request_id=args.request_id, candidate_id=candidate_id,
             report_date=date.fromisoformat(fixture["report_date"]),
@@ -108,9 +109,9 @@ def main() -> None:
         )
         result["failed_checks"] = [check["name"] for check in report["checks"] if not check["passed"]]
         print(json.dumps(result))
+        if not simulated:
+            raise SystemExit(1)
         return
-    if not report["passed"]:
-        raise RuntimeError(f"candidate failed validation: {report['checks']}")
     formulas = json.loads((ROOT / "docs/release-guard/formulas.json").read_text(encoding="utf-8"))
     result = publish(
         request_id=args.request_id, candidate_id=candidate_id,
