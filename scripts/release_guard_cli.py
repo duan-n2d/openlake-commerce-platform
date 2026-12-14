@@ -89,14 +89,19 @@ def main() -> None:
     candidate_id = digest({"lineage": lineage, "payload": candidate})
     report = validate(reference, candidate, args.formula)
     expected = json.loads((ROOT / "docs/release-guard/expected.json").read_text(encoding="utf-8"))
-    net = next(check["actual"]["net_minor"] for check in report["checks"] if check["name"] == "exact_totals")
+    net = next((check["actual"]["net_minor"] for check in report["checks"]
+                if check["name"] == "exact_totals"), None)
     golden = expected["r1_v1_net_minor"] if args.formula == "v1" else expected["r2_v2_net_minor"]
-    report["checks"].append({"name": "golden_net", "passed": net == golden,
-                             "expected": golden, "actual": net})
-    report["passed"] = all(check["passed"] for check in report["checks"])
-    if args.action == "attempt":
-        if report["passed"]:
-            raise RuntimeError("simulated bad candidate unexpectedly passed")
+    # Early schema rejections have no totals. Preserve their original checks.
+    # A report claiming success without totals must still fail the golden check.
+    if net is not None or report["passed"]:
+        report["checks"].append({"name": "golden_net", "passed": net == golden,
+                                 "expected": golden, "actual": net})
+    report["passed"] = report["passed"] and all(check["passed"] for check in report["checks"])
+    simulated = args.action == "attempt"
+    if simulated and report["passed"]:
+        raise RuntimeError("simulated bad candidate unexpectedly passed")
+    if not report["passed"]:
         result = record_rejection(
             request_id=args.request_id, candidate_id=candidate_id,
             report_date=date.fromisoformat(fixture["report_date"]),
@@ -104,9 +109,9 @@ def main() -> None:
         )
         result["failed_checks"] = [check["name"] for check in report["checks"] if not check["passed"]]
         print(json.dumps(result))
+        if not simulated:
+            raise SystemExit(1)
         return
-    if not report["passed"]:
-        raise RuntimeError(f"candidate failed validation: {report['checks']}")
     formulas = json.loads((ROOT / "docs/release-guard/formulas.json").read_text(encoding="utf-8"))
     result = publish(
         request_id=args.request_id, candidate_id=candidate_id,

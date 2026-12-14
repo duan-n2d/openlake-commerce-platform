@@ -1,0 +1,124 @@
+name: Release Guard end-to-end
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/release-guard-e2e.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-guard-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-guard:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      COMPOSE_PROJECT_NAME: openlake_rg_${{ github.run_id }}_${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build core images with untruncated diagnostics
+        run: |
+          set -euo pipefail
+          mkdir -p logs/release-guard
+          git rev-parse HEAD > logs/release-guard/checkout.txt
+          docker compose --progress plain --profile core --profile streaming --profile lakehouse \
+            build api flink-jobmanager minio 2>&1 | tee logs/release-guard/build.log
+      - name: Run the pinned Release Guard demo
+        run: |
+          python scripts/release_guard_demo.py --project "$COMPOSE_PROJECT_NAME" --skip-build \
+            --report logs/release-guard/demo.json
+      - name: Verify rejected publish preserves the live release
+        run: |
+          set -euo pipefail
+          evidence="docs/release-guard/evidence/${COMPOSE_PROJECT_NAME}-replay-2.json"
+          docker compose --profile core --profile streaming --profile lakehouse exec -T api python - "$evidence" <<'PY' | tee logs/release-guard/rejected-publish.json
+          import contextlib
+          import io
+          import json
+          import sys
+          from datetime import date
+
+          import psycopg
+
+          from common.settings import PlatformSettings
+          from release_guard.read import read_net_revenue
+
+          sys.path.insert(0, "/app/scripts")
+          import release_guard_cli as cli
+
+          evidence = sys.argv[1]
+          day = date(2026, 12, 11)
+          before = read_net_revenue(day, "USD")
+          assert before["state"] == "rollback", before
+
+          # Use real pinned Trino reads; inject only the bad candidate date in memory.
+          original_inputs = cli.candidate_inputs
+
+          def malformed_inputs(*args):
+              fixture, reference, candidate, lineage = original_inputs(*args)
+              return fixture, reference, {**candidate, "report_date": "2026-02-30"}, lineage
+
+          cli.candidate_inputs = malformed_inputs
+          request_id = "e2e-rejected-publish"
+          sys.argv = [
+              "release_guard_cli.py", "publish", "--evidence", evidence,
+              "--formula", "v2", "--request-id", request_id,
+              "--expected-generation", str(before["generation"]),
+          ]
+          results = []
+          for _ in range(2):
+              output = io.StringIO()
+              with contextlib.redirect_stdout(output):
+                  try:
+                      cli.main()
+                  except SystemExit as exc:
+                      assert exc.code == 1, exc
+                  else:
+                      raise AssertionError("invalid publish did not fail")
+              results.append(json.loads(output.getvalue()))
+
+          first, retry = results
+          assert first["status"] == "REJECTED" and first["failed_checks"] == ["candidate_report_date"], first
+          assert not first["retry"] and retry["retry"] and first["report_id"] == retry["report_id"], results
+          with psycopg.connect(PlatformSettings().postgres_dsn) as conn:
+              audit = conn.execute(
+                  """SELECT status, report_id FROM release_guard.attempt_events
+                     WHERE attempt_id = %s""",
+                  (request_id,),
+              ).fetchall()
+          assert audit == [("REJECTED", first["report_id"])], audit
+          after = read_net_revenue(day, "USD")
+          assert after["state"] == "fallback", after
+          for field in ("release_id", "as_of", "generation", "net_revenue_minor"):
+              assert before[field] == after[field], field
+          print(json.dumps({"status": "PASS", "audit_count": len(audit), "before": before,
+                            "after": after, "attempt": first, "retry": retry}, default=str))
+          PY
+      - name: Save disposable stack diagnostics
+        if: always()
+        run: |
+          mkdir -p logs/release-guard
+          docker compose --profile core --profile streaming --profile lakehouse ps -a > logs/release-guard/services.txt
+          docker compose --profile core --profile streaming --profile lakehouse logs --no-color --tail 300 > logs/release-guard/compose.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-guard-e2e
+          path: |
+            logs/release-guard/
+            docs/release-guard/evidence/openlake_rg_*.json
+          retention-days: 7
+      - name: Remove this run's disposable stack
+        if: always()
+        run: docker compose --profile core --profile streaming --profile lakehouse down --volumes --remove-orphans

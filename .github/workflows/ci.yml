@@ -8,6 +8,20 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_DB: openlake_rg_test
+          POSTGRES_USER: openlake
+          POSTGRES_PASSWORD: openlake_ci_only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U openlake -d openlake_rg_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -17,6 +31,13 @@ jobs:
       - run: pip install -e ".[dev,quality,orchestration]"
       - run: ruff check .
       - run: python -m pytest
+        env:
+          OPENLAKE_TEST_POSTGRES: "1"
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
+          POSTGRES_DB: openlake_rg_test
+          POSTGRES_USER: openlake
+          POSTGRES_PASSWORD: openlake_ci_only
       - run: dagster definitions validate -m dagster_project.definitions
       - run: dagster definitions validate -m dagster_project.definitions
         env:

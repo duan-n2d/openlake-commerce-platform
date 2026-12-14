@@ -17,6 +17,14 @@ def digest(value: Any) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def _lock_request(conn: psycopg.Connection, request_id: str) -> None:
+    # Serialize publish and reject decisions for the same request within the transaction.
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+        (f"release_guard:request:{request_id}",),
+    )
+
+
 def record_rejection(
     *, request_id: str, candidate_id: str, report_date: date, currency: str,
     checks: list[dict[str, Any]], settings: PlatformSettings | None = None,
@@ -25,14 +33,16 @@ def record_rejection(
     report_id = digest({"candidate_id": candidate_id, "checks": checks})
     with psycopg.connect(config.postgres_dsn) as conn:
         with conn.transaction():
+            _lock_request(conn, request_id)
             existing = conn.execute(
-                "SELECT candidate_id, status FROM release_guard.attempt_events WHERE attempt_id = %s ORDER BY event_id DESC LIMIT 1",
+                "SELECT candidate_id, status, report_date, currency, report_id FROM release_guard.attempt_events WHERE attempt_id = %s ORDER BY event_id DESC LIMIT 1",
                 (request_id,),
             ).fetchone()
             if existing:
-                if existing != (candidate_id, "REJECTED"):
+                if existing[:4] != (candidate_id, "REJECTED", report_date, currency):
                     raise ValueError("request ID already used for different attempt")
-                return {"status": "REJECTED", "candidate_id": candidate_id, "report_id": report_id, "retry": True}
+                return {"status": "REJECTED", "candidate_id": candidate_id,
+                        "report_id": existing[4], "retry": True}
             conn.execute(
                 "INSERT INTO release_guard.validation_reports (report_id, candidate_id, passed, checks) VALUES (%s, %s, FALSE, %s) ON CONFLICT (report_id) DO NOTHING",
                 (report_id, candidate_id, json.dumps(checks)),
@@ -61,6 +71,13 @@ def publish(
     payload_hash = digest({"date": report_date, "currency": currency, "net_revenue_minor": net_revenue_minor})
     with psycopg.connect(config.postgres_dsn) as conn:
         with conn.transaction():
+            _lock_request(conn, request_id)
+            rejected = conn.execute(
+                "SELECT 1 FROM release_guard.attempt_events WHERE attempt_id = %s AND status = 'REJECTED' LIMIT 1",
+                (request_id,),
+            ).fetchone()
+            if rejected:
+                raise ValueError("request ID already used for rejected attempt")
             previous_request = conn.execute(
                 "SELECT to_release_id, to_generation FROM release_guard.pointer_audit WHERE request_id = %s",
                 (request_id,),
