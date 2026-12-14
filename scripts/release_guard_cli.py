@@ -89,11 +89,15 @@ def main() -> None:
     candidate_id = digest({"lineage": lineage, "payload": candidate})
     report = validate(reference, candidate, args.formula)
     expected = json.loads((ROOT / "docs/release-guard/expected.json").read_text(encoding="utf-8"))
-    net = next(check["actual"]["net_minor"] for check in report["checks"] if check["name"] == "exact_totals")
+    net = next((check["actual"]["net_minor"] for check in report["checks"]
+                if check["name"] == "exact_totals"), None)
     golden = expected["r1_v1_net_minor"] if args.formula == "v1" else expected["r2_v2_net_minor"]
-    report["checks"].append({"name": "golden_net", "passed": net == golden,
-                             "expected": golden, "actual": net})
-    report["passed"] = all(check["passed"] for check in report["checks"])
+    # Early schema rejections have no totals. Preserve their original checks.
+    # A report claiming success without totals must still fail the golden check.
+    if net is not None or report["passed"]:
+        report["checks"].append({"name": "golden_net", "passed": net == golden,
+                                 "expected": golden, "actual": net})
+    report["passed"] = report["passed"] and all(check["passed"] for check in report["checks"])
     if args.action == "attempt":
         if report["passed"]:
             raise RuntimeError("simulated bad candidate unexpectedly passed")
