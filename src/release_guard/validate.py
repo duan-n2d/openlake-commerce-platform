@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import re
+from datetime import date
 from typing import Any
 
 ORDER_FIELDS = frozenset({"id", "status", "amount_minor", "event_date", "currency"})
 REFUND_FIELDS = frozenset({"id", "order_id", "status", "amount_minor", "event_date", "currency"})
+
+
+
+def _valid_date(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
 
 
 def _normalized(rows: list[dict[str, Any]], kind: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
@@ -25,8 +37,9 @@ def _normalized(rows: list[dict[str, Any]], kind: str) -> tuple[dict[str, dict[s
         if type(amount) is not int or amount < 0:
             errors.append(f"{kind}/{identifier}: money is not nonnegative integer minor units")
             continue
-        if row["status"] not in accepted:
-            errors.append(f"{kind}/{identifier}: unknown status {row['status']!r}")
+        status = row["status"]
+        if not isinstance(status, str) or status not in accepted:
+            errors.append(f"{kind}/{identifier}: invalid or unknown status")
             continue
         if kind == "refunds" and (not isinstance(row["order_id"], str) or not row["order_id"]):
             errors.append(f"{kind}/{identifier}: invalid order reference")
@@ -46,7 +59,7 @@ def validate(reference: dict[str, Any], candidate: dict[str, Any], version: str)
     def check(name: str, ok: bool, expected: Any, actual: Any) -> None:
         checks.append({"name": name, "passed": bool(ok), "expected": expected, "actual": actual})
 
-    if version not in {"v1", "v2"}:
+    if not isinstance(version, str) or version not in {"v1", "v2"}:
         check("formula_version", False, "v1 or v2", version)
         return {"passed": False, "checks": checks}
     for name, batch in (("reference", reference), ("candidate", candidate)):
@@ -56,6 +69,13 @@ def validate(reference: dict[str, Any], candidate: dict[str, Any], version: str)
         if not isinstance(batch["orders"], list) or not isinstance(batch["refunds"], list):
             check(f"{name}_schema", False, "list inputs", "incompatible")
             return {"passed": False, "checks": checks}
+        if not _valid_date(batch["report_date"]):
+            check(f"{name}_report_date", False, "valid YYYY-MM-DD UTC reporting date", "invalid")
+        currency = batch["currency"]
+        if not isinstance(currency, str) or re.fullmatch(r"[A-Z]{3}", currency) is None:
+            check(f"{name}_currency", False, "three uppercase ASCII letters", "invalid")
+    if checks:
+        return {"passed": False, "checks": checks}
     check("scope", reference["report_date"] == candidate["report_date"] and reference["currency"] == candidate["currency"],
           [reference["report_date"], reference["currency"]], [candidate["report_date"], candidate["currency"]])
     normalized: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
