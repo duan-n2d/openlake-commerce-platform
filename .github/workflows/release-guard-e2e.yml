@@ -27,11 +27,17 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Run the pinned Release Guard demo
+      - name: Build core images with untruncated diagnostics
         run: |
+          set -euo pipefail
           mkdir -p logs/release-guard
           git rev-parse HEAD > logs/release-guard/checkout.txt
-          python scripts/release_guard_demo.py --project "$COMPOSE_PROJECT_NAME" --report logs/release-guard/demo.json
+          docker compose --progress plain --profile core --profile streaming --profile lakehouse \
+            build api flink-jobmanager minio 2>&1 | tee logs/release-guard/build.log
+      - name: Run the pinned Release Guard demo
+        run: |
+          python scripts/release_guard_demo.py --project "$COMPOSE_PROJECT_NAME" --skip-build \
+            --report logs/release-guard/demo.json
       - name: Verify rejected publish preserves the live release
         run: |
           set -euo pipefail
