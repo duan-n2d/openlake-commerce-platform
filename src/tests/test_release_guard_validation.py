@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
+
 from release_guard.fixture import load
 from release_guard.validate import validate
 
@@ -71,3 +73,34 @@ def test_mixed_currency_rejected() -> None:
     candidate = deepcopy(fixture)
     candidate["orders"][0]["currency"] = "EUR"
     assert "candidate_orders_scope" in failed_names(validate(fixture, candidate, "v2"))
+
+
+@pytest.mark.parametrize("bad_status", [None, 123, [], {}, ["completed"]])
+def test_malformed_status_returns_contract_failure(bad_status: object) -> None:
+    fixture, _ = load()
+    candidate = deepcopy(fixture)
+    candidate["refunds"][0]["status"] = bad_status
+    report = validate(fixture, candidate, "v2")
+    assert report["passed"] is False
+    assert "candidate_refunds_contract" in failed_names(report)
+
+
+@pytest.mark.parametrize(
+    ("field", "row_field", "value"),
+    [
+        ("report_date", "event_date", "2026-02-30"),
+        ("report_date", "event_date", "20261211"),
+        ("report_date", "event_date", None),
+        ("currency", "currency", "usd"),
+        ("currency", "currency", "US$"),
+        ("currency", "currency", ["USD"]),
+    ],
+)
+def test_matching_but_invalid_scope_never_passes(field: str, row_field: str, value: object) -> None:
+    batch, _ = load()
+    batch[field] = value
+    for row in batch["orders"] + batch["refunds"]:
+        row[row_field] = value
+    report = validate(batch, deepcopy(batch), "v2")
+    assert report["passed"] is False
+    assert failed_names(report) == {f"reference_{field}", f"candidate_{field}"}
