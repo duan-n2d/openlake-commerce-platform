@@ -18,12 +18,27 @@ def digest(value: Any) -> str:
 
 
 def _lock_request(conn: psycopg.Connection, request_id: str) -> None:
-    # Serialize publish and reject decisions for the same request within the transaction.
+    # Serialize publish, rollback and reject decisions for the same request within the transaction.
     conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
         (f"release_guard:request:{request_id}",),
     )
 
+
+def _pointer_decision(conn: psycopg.Connection, request_id: str) -> tuple[str, str] | None:
+    return conn.execute(
+        "SELECT action, to_release_id FROM release_guard.pointer_audit WHERE request_id = %s",
+        (request_id,),
+    ).fetchone()
+
+
+def _reject_reused_attempt(conn: psycopg.Connection, request_id: str) -> None:
+    rejected = conn.execute(
+        "SELECT 1 FROM release_guard.attempt_events WHERE attempt_id = %s AND status = 'REJECTED' LIMIT 1",
+        (request_id,),
+    ).fetchone()
+    if rejected:
+        raise ValueError("request ID already used for rejected attempt")
 
 def record_rejection(
     *, request_id: str, candidate_id: str, report_date: date, currency: str,
@@ -34,6 +49,8 @@ def record_rejection(
     with psycopg.connect(config.postgres_dsn) as conn:
         with conn.transaction():
             _lock_request(conn, request_id)
+            if _pointer_decision(conn, request_id):
+                raise ValueError("request ID already used for pointer decision")
             existing = conn.execute(
                 "SELECT candidate_id, status, report_date, currency, report_id FROM release_guard.attempt_events WHERE attempt_id = %s ORDER BY event_id DESC LIMIT 1",
                 (request_id,),
@@ -72,18 +89,10 @@ def publish(
     with psycopg.connect(config.postgres_dsn) as conn:
         with conn.transaction():
             _lock_request(conn, request_id)
-            rejected = conn.execute(
-                "SELECT 1 FROM release_guard.attempt_events WHERE attempt_id = %s AND status = 'REJECTED' LIMIT 1",
-                (request_id,),
-            ).fetchone()
-            if rejected:
-                raise ValueError("request ID already used for rejected attempt")
-            previous_request = conn.execute(
-                "SELECT to_release_id, to_generation FROM release_guard.pointer_audit WHERE request_id = %s",
-                (request_id,),
-            ).fetchone()
+            _reject_reused_attempt(conn, request_id)
+            previous_request = _pointer_decision(conn, request_id)
             if previous_request:
-                if previous_request[0] != release_id:
+                if previous_request != ("PUBLISH", release_id):
                     raise ValueError("request ID already used for different release")
                 current = conn.execute(
                     "SELECT release_id, generation FROM release_guard.current_pointer WHERE singleton = TRUE"
@@ -162,12 +171,11 @@ def rollback(*, request_id: str, target_release_id: str, expected_generation: in
     config = settings or PlatformSettings()
     with psycopg.connect(config.postgres_dsn) as conn:
         with conn.transaction():
-            previous_request = conn.execute(
-                "SELECT to_release_id, to_generation FROM release_guard.pointer_audit WHERE request_id = %s",
-                (request_id,),
-            ).fetchone()
+            _lock_request(conn, request_id)
+            _reject_reused_attempt(conn, request_id)
+            previous_request = _pointer_decision(conn, request_id)
             if previous_request:
-                if previous_request[0] != target_release_id:
+                if previous_request != ("ROLLBACK", target_release_id):
                     raise ValueError("request ID already used for different rollback")
                 current = conn.execute(
                     "SELECT release_id, generation FROM release_guard.current_pointer WHERE singleton = TRUE"
