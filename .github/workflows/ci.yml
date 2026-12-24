@@ -30,7 +30,10 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev,quality,orchestration]"
       - run: ruff check .
-      - run: python -m pytest
+      - name: Run tests with explicit PostgreSQL gate evidence
+        run: |
+          git rev-parse HEAD
+          python -m pytest -v -rs
         env:
           OPENLAKE_TEST_POSTGRES: "1"
           POSTGRES_HOST: 127.0.0.1
