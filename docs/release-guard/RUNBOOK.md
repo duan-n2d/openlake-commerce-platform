@@ -66,3 +66,8 @@ On December 11, 2026 the card was rendered and inspected in Chrome Guest at roll
 The 7.7 GiB local core run is one observation, not a minimum guarantee; the README's 16 GB recommendation applies to the complete add-on stack. The isolated project uses local ports and persistent volumes but no production data or cloud deployment. There is no HA, continuous source writer, global multi-table snapshot, production freshness SLA or exactly-once claim. The post-bootstrap Docker daemon restart observed in the first baseline remains undiagnosed.
 
 Airflow issue #77672 is tracked as merged upstream but not released in the sprint spec. Updating a separate profile repository belongs to its owner and is outside this checkout.
+
+
+### Request identity
+
+Use a fresh request ID when switching between publish, rollback, and rejection, or when correcting a rejected candidate. A retry of a previously recorded pointer decision must use its original action and target release. Reusing an ID for a different action is rejected rather than replaying an unrelated decision.

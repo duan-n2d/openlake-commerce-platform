@@ -15,7 +15,7 @@ import pytest
 from common.settings import PlatformSettings
 from release_guard.fixture import load
 from release_guard.read import read_net_revenue
-from release_guard.store import record_rejection
+from release_guard.store import record_rejection, rollback
 
 
 @pytest.fixture
@@ -197,3 +197,52 @@ def test_postgres_audits_rejected_publish_without_moving_pointer(cli, monkeypatc
         35000,
         active["release_id"],
     )
+
+
+    # Cross-action identity and concurrent rollback on disposable CI Postgres only.
+
+    with pytest.raises(ValueError, match="request ID already used"):
+        rollback(request_id="valid", target_release_id=active["release_id"], expected_generation=1)
+    with pytest.raises(ValueError, match="request ID already used"):
+        rollback(request_id="rejected", target_release_id=active["release_id"], expected_generation=1)
+
+    request("next", bad_scope=False, generation=1)
+    inputs = cli.candidate_inputs(None, "v2")
+    next_lineage = {**inputs[3], "source_txid": 2}
+    monkeypatch.setattr(cli, "candidate_inputs", lambda *_: (*inputs[:3], next_lineage))
+    cli.main()
+    next_release = json.loads(capsys.readouterr().out)
+    assert next_release["generation"] == 2 and next_release["release_id"] != active["release_id"]
+
+    def rollback_concurrently(_: int) -> dict:
+        return rollback(request_id="rollback", target_release_id=active["release_id"], expected_generation=2)
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        outcomes = list(executor.map(rollback_concurrently, range(6)))
+    assert sum(not result["retry"] for result in outcomes) == 1
+    assert {result["generation"] for result in outcomes} == {3}
+    with pytest.raises(ValueError, match="request ID already used"):
+        record_rejection(
+            request_id="rollback", candidate_id=first["candidate_id"], report_date=date(2026, 12, 11),
+            currency="USD", checks=[{"name": "invalid", "passed": False}],
+        )
+    request("rollback", bad_scope=False, generation=3)
+    with pytest.raises(ValueError, match="request ID already used"):
+        cli.main()
+    with psycopg.connect(cfg.postgres_dsn) as conn:
+        assert conn.execute("SELECT release_id, generation FROM release_guard.current_pointer").fetchone() == (active["release_id"], 3)
+        assert conn.execute("SELECT action, count(*) FROM release_guard.pointer_audit WHERE request_id='rollback' GROUP BY action").fetchall() == [("ROLLBACK", 1)]
+        assert conn.execute("SELECT count(*) FROM release_guard.attempt_events WHERE attempt_id='rollback'").fetchone() == (0,)
+
+@pytest.mark.parametrize("action", ["publish", "attempt"])
+@pytest.mark.parametrize("field,value", [("currency", "usd"), ("report_date", "2026-02-30")])
+def test_cli_refuses_malformed_fixture_scope(cli, monkeypatch, action, field, value) -> None:
+    prepare(cli, monkeypatch, action, bad_scope=False)
+    fixture, reference, candidate, lineage = cli.candidate_inputs(None, "v2")
+    fixture[field] = value
+    candidate[field] = value
+    monkeypatch.setattr(cli, "candidate_inputs", lambda *_: (fixture, reference, candidate, lineage))
+    monkeypatch.setattr(cli, "publish", lambda **_: pytest.fail("must not publish"))
+    monkeypatch.setattr(cli, "record_rejection", lambda **_: pytest.fail("must not persist invalid fixture scope"))
+    with pytest.raises(RuntimeError, match=f"reference_{field}"):
+        cli.main()
