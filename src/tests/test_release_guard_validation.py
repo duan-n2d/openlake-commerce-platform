@@ -104,3 +104,54 @@ def test_matching_but_invalid_scope_never_passes(field: str, row_field: str, val
     report = validate(batch, deepcopy(batch), "v2")
     assert report["passed"] is False
     assert failed_names(report) == {f"reference_{field}", f"candidate_{field}"}
+
+
+@pytest.mark.parametrize("side", ["reference", "candidate"])
+@pytest.mark.parametrize("kind", ["orders", "refunds"])
+def test_non_string_status_all_roles(side: str, kind: str) -> None:
+    fixture, _ = load()
+    for status in ([], {}, None, 1, True):
+        batch = deepcopy(fixture)
+        batch[kind][0]["status"] = status
+        reference = batch if side == "reference" else fixture
+        candidate = batch if side == "candidate" else fixture
+        report = validate(reference, candidate, "v2")
+        assert not report["passed"]
+        assert f"{side}_{kind}_contract" in failed_names(report)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("report_date", {}), ("report_date", []), ("report_date", True),
+    ("report_date", "2026-12-11T00:00:00"), ("report_date", " 2026-12-11"),
+    ("currency", {}), ("currency", True), ("currency", "US"),
+    ("currency", "USDD"), ("currency", "USD\n"), ("currency", "ＵＳＤ"),
+])
+def test_invalid_scope_on_either_side(field: str, value: object) -> None:
+    fixture, _ = load()
+    malformed = deepcopy(fixture)
+    malformed[field] = value
+    for reference, candidate, side in ((malformed, fixture, "reference"), (fixture, malformed, "candidate")):
+        report = validate(reference, candidate, "v2")
+        assert failed_names(report) == {f"{side}_{field}"}
+
+
+def test_invalid_formula_version_reports_failure() -> None:
+    fixture, _ = load()
+    for version in ([], {}, None, 1, True, "", "v3"):
+        assert failed_names(validate(fixture, fixture, version)) == {"formula_version"}
+
+
+def test_general_scope_leap_day_and_mismatch() -> None:
+    fixture, _ = load()
+    fixture["report_date"] = "2024-02-29"
+    fixture["currency"] = "EUR"
+    for row in fixture["orders"] + fixture["refunds"]:
+        row["event_date"] = "2024-02-29"
+        row["currency"] = "EUR"
+    assert validate(fixture, deepcopy(fixture), "v1")["passed"]
+    assert validate(fixture, deepcopy(fixture), "v2")["passed"]
+    candidate = deepcopy(fixture)
+    candidate["currency"] = "JPY"
+    for row in candidate["orders"] + candidate["refunds"]:
+        row["currency"] = "JPY"
+    assert "scope" in failed_names(validate(fixture, candidate, "v2"))

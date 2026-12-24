@@ -84,6 +84,10 @@ def main() -> None:
         print(json.dumps(result))
         return
     fixture, reference, candidate, lineage = candidate_inputs(args.evidence, args.formula)
+    # Only persist a decision under a valid source fixture scope.
+    fixture_report = validate(fixture, fixture, args.formula)
+    if not fixture_report["passed"]:
+        raise RuntimeError(f"invalid release fixture: {fixture_report['checks']}")
     if args.action == "attempt":
         candidate = simulate(candidate, args.simulate)
     candidate_id = digest({"lineage": lineage, "payload": candidate})

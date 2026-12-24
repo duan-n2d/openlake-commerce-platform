@@ -197,3 +197,17 @@ def test_postgres_audits_rejected_publish_without_moving_pointer(cli, monkeypatc
         35000,
         active["release_id"],
     )
+
+
+@pytest.mark.parametrize("action", ["publish", "attempt"])
+@pytest.mark.parametrize("field,value", [("currency", "usd"), ("report_date", "2026-02-30")])
+def test_cli_refuses_malformed_fixture_scope(cli, monkeypatch, action, field, value) -> None:
+    prepare(cli, monkeypatch, action, bad_scope=False)
+    fixture, reference, candidate, lineage = cli.candidate_inputs(None, "v2")
+    fixture[field] = value
+    candidate[field] = value
+    monkeypatch.setattr(cli, "candidate_inputs", lambda *_: (fixture, reference, candidate, lineage))
+    monkeypatch.setattr(cli, "publish", lambda **_: pytest.fail("must not publish"))
+    monkeypatch.setattr(cli, "record_rejection", lambda **_: pytest.fail("must not persist invalid fixture scope"))
+    with pytest.raises(RuntimeError, match=f"reference_{field}"):
+        cli.main()
