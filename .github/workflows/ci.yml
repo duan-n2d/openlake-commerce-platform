@@ -33,7 +33,7 @@ jobs:
       - name: Run tests with explicit PostgreSQL gate evidence
         run: |
           git rev-parse HEAD
-          python -m pytest -v -rs
+          python -m pytest -vv -rs
         env:
           OPENLAKE_TEST_POSTGRES: "1"
           POSTGRES_HOST: 127.0.0.1
