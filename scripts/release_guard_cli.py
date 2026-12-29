@@ -13,7 +13,7 @@ from release_guard_probe import query_candidate, read_reference
 from api.repository import AnalyticsRepository
 from common.settings import PlatformSettings
 from release_guard.provenance import frozen_reference
-from release_guard.store import digest, publish, record_rejection, rollback
+from release_guard.store import digest, lookup_receipt, publish, record_rejection, rollback
 from release_guard.validate import validate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +77,17 @@ def main() -> None:
     rollback_command.add_argument("--request-id", required=True)
     rollback_command.add_argument("--target-release-id", required=True)
     rollback_command.add_argument("--expected-generation", type=int, required=True)
+    receipt_command = sub.add_parser("receipt", help="Read a recorded pointer decision without retrying")
+    receipt_command.add_argument("--request-id", required=True)
+    receipt_command.add_argument("--for-action", choices=("publish", "rollback"), required=True)
+    receipt_command.add_argument("--target-release-id", help="Expected original target, if known")
     args = parser.parse_args()
+    if args.action == "receipt":
+        print(json.dumps(lookup_receipt(
+            request_id=args.request_id, expected_action=args.for_action.upper(),
+            expected_release_id=args.target_release_id,
+        )))
+        return
     if args.action == "rollback":
         result = rollback(request_id=args.request_id, target_release_id=args.target_release_id,
                           expected_generation=args.expected_generation)

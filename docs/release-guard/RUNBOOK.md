@@ -71,3 +71,50 @@ Airflow issue #77672 is tracked as merged upstream but not released in the sprin
 ### Request identity
 
 Use a fresh request ID when switching between publish, rollback, and rejection, or when correcting a rejected candidate. A retry of a previously recorded pointer decision must use its original action and target release. Reusing an ID for a different action is rejected rather than replaying an unrelated decision.
+
+### Recovering a lost pointer response
+
+After a publish or rollback request times out, the pointer transaction may
+already have committed. Keep the original request ID; do not manufacture a
+new ID or refresh the expected generation just to retry an unknown result.
+
+Inspect the recorded pointer decision without reading or revalidating the
+source or performing a write:
+
+```bash
+python scripts/release_guard_cli.py receipt --request-id <original-request-id> \
+  --for-action publish --target-release-id <expected-release-id>
+```
+
+Use `--for-action rollback` for rollback. If the expected target is not known,
+omit `--target-release-id` and independently confirm the returned target
+before treating the receipt as confirmation of your intended action.
+
+- `POINTER_RECEIPT` reports the immutable original action, from/to releases
+  and generations, plus the current pointer observed in the same SQL
+  statement. A subsequent rollback or publish may have changed the pointer.
+  A mismatching expected action or supplied target is rejected.
+- `NO_POINTER_RECEIPT` is deliberately inconclusive: a transaction may be
+  in flight, rolled back, rejected, or a successful no-op that did not move
+  the pointer. This is not permission to retry, nor proof of failure.
+- A fresh or ordinary repeated publish still validates the frozen reference
+  and rejects source drift; inquiry does not bypass that gate.
+
+The local integration drill uses a fresh **disposable** PostgreSQL database
+named `openlake_rg_test` on loopback. Install the project's dev dependencies,
+set the existing CI environment variables to the disposable database
+(including `OPENLAKE_TEST_POSTGRES=1`), then run:
+
+```bash
+python -m pytest src/tests/test_release_guard_cli.py src/tests/test_release_guard_receipt.py src/tests/test_release_guard_provenance.py -q
+```
+
+The probe and Iceberg read are stubbed with synthetic evidence; actual
+PostgreSQL publication, audit, rollback, read-only inquiry and source
+provenance validation are exercised. The test discards a successful
+response, observes the commit via a separate connection, replays the
+original request, introduces reference drift, then inspects the original
+receipt even after a rollback. An injected failure at the audit insert
+and an uncommitted audit row are separate controls. This tests the release
+pointer transaction boundary, not full CDC/sink exactly-once delivery or
+production availability.

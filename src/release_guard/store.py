@@ -32,6 +32,45 @@ def _pointer_decision(conn: psycopg.Connection, request_id: str) -> tuple[str, s
     ).fetchone()
 
 
+def lookup_receipt(
+    *, request_id: str, expected_action: str, expected_release_id: str | None = None,
+    settings: PlatformSettings | None = None,
+) -> dict[str, Any]:
+    """Observe a committed pointer decision without retrying or validating source data.
+
+    No receipt is not a failure verdict: a no-op, pending transaction, rejected
+    attempt or failed request might have no pointer audit row.
+    """
+    if not request_id or expected_action not in {"PUBLISH", "ROLLBACK"}:
+        raise ValueError("invalid receipt inquiry")
+    config = settings or PlatformSettings()
+    with psycopg.connect(config.postgres_dsn) as conn:
+        conn.read_only = True
+        row = conn.execute(
+            """
+            SELECT a.action, a.from_release_id, a.to_release_id,
+                   a.from_generation, a.to_generation, p.release_id, p.generation
+            FROM release_guard.current_pointer p
+            LEFT JOIN release_guard.pointer_audit a ON a.request_id = %s
+            WHERE p.singleton = TRUE
+            """,
+            (request_id,),
+        ).fetchone()
+    if row is None:
+        raise RuntimeError("release pointer missing")
+    action, old, target, previous, committed, current, generation = row
+    observed = {"request_id": request_id, "current_release_id": current,
+                "current_generation": generation}
+    if action is None:
+        return {"status": "NO_POINTER_RECEIPT", **observed}
+    if action != expected_action or (expected_release_id is not None and target != expected_release_id):
+        raise ValueError("receipt does not match expected action or target release")
+    return {"status": "POINTER_RECEIPT", **observed, "action": action,
+            "from_release_id": old, "to_release_id": target,
+            "from_generation": previous, "to_generation": committed,
+            "target_verified": expected_release_id is not None}
+
+
 def _reject_reused_attempt(conn: psycopg.Connection, request_id: str) -> None:
     rejected = conn.execute(
         "SELECT 1 FROM release_guard.attempt_events WHERE attempt_id = %s AND status = 'REJECTED' LIMIT 1",
